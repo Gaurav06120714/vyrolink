@@ -186,6 +186,8 @@ class FakeHost extends Fake implements VlHostApi {
 
   @override
   Future<List<Reaction>> reactions(Uint8List messageId) async => const [];
+  @override
+  Future<List<MessageReactions>> reactionsFor(List<Uint8List> messageIds) async => const [];
 
   @override
   Future<int> disappearingTimer(Uint8List contactId) async => 0;

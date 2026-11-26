@@ -354,6 +354,11 @@ class WebHost extends VlHostApi {
       Reaction(fromMe: (r as Map)['fromMe'] as bool, reaction: r['reaction'] as int),
   ];
   @override
+  Future<List<MessageReactions>> reactionsFor(List<Uint8List> messageIds) async => [
+    for (final id in messageIds)
+      if (await reactions(id) case final r when r.isNotEmpty) MessageReactions(messageId: id, reactions: r),
+  ];
+  @override
   Future<void> editMessage(Uint8List contactId, Uint8List messageId, String text) async =>
       _call('editMessage', [contactId, messageId, text]);
   @override

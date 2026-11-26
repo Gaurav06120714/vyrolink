@@ -198,6 +198,13 @@ class Reaction {
   int reaction;
 }
 
+/// The reactions on one message, from [VlHostApi.reactionsFor].
+class MessageReactions {
+  MessageReactions({required this.messageId, required this.reactions});
+  Uint8List messageId;
+  List<Reaction> reactions;
+}
+
 class MessageEvent {
   MessageEvent({required this.atSecs, required this.state});
   int atSecs;
@@ -369,6 +376,9 @@ abstract class VlHostApi {
   void react(Uint8List contactId, Uint8List messageId, int reaction);
   @TaskQueue(type: TaskQueueType.serialBackgroundThread)
   List<Reaction> reactions(Uint8List messageId);
+  /// Reactions for many messages in one call; messages without any are left out.
+  @TaskQueue(type: TaskQueueType.serialBackgroundThread)
+  List<MessageReactions> reactionsFor(List<Uint8List> messageIds);
   @TaskQueue(type: TaskQueueType.serialBackgroundThread)
   void editMessage(Uint8List contactId, Uint8List messageId, String text);
   @TaskQueue(type: TaskQueueType.serialBackgroundThread)

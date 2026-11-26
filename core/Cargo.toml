@@ -16,3 +16,11 @@ missing_debug_implementations = "warn"
 all = { level = "warn", priority = -1 }
 unwrap_used = "warn"
 indexing_slicing = "warn"
+
+# Smaller, faster release libraries (Android .so, iOS, WebAssembly). opt-level
+# stays 3 so the cryptography keeps full speed; panics still unwind so UniFFI
+# can turn them into errors.
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

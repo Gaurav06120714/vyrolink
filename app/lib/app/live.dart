@@ -7,6 +7,32 @@ import '../design/widgets/states.dart';
 import 'failure.dart';
 import 'services.dart';
 
+/// Runs [task] one at a time. Calls made while it runs collapse into a single
+/// rerun, so a burst of data changes costs two loads, not one per change.
+class Serial {
+  Serial(this.task);
+
+  final Future<void> Function() task;
+  bool _running = false;
+  bool _again = false;
+
+  Future<void> run() async {
+    if (_running) {
+      _again = true;
+      return;
+    }
+    _running = true;
+    try {
+      do {
+        _again = false;
+        await task();
+      } while (_again);
+    } finally {
+      _running = false;
+    }
+  }
+}
+
 /// Loads data from the host and reloads whenever stored data changes.
 /// Keeps showing the previous result while reloading, so lists never flash.
 /// A spinner appears only if the first load takes longer than 300 ms.
@@ -31,6 +57,7 @@ class _LiveState<T> extends State<Live<T>> {
   bool _slow = false;
   int _generation = 0;
   Timer? _slowTimer;
+  late final _reload = Serial(_fetch).run;
 
   @override
   void didChangeDependencies() {
@@ -50,7 +77,7 @@ class _LiveState<T> extends State<Live<T>> {
     super.dispose();
   }
 
-  Future<void> _reload() async {
+  Future<void> _fetch() async {
     final gen = ++_generation;
     if (!_hasData) {
       _slowTimer?.cancel();

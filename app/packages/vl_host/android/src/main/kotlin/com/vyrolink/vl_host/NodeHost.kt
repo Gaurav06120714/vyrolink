@@ -255,6 +255,14 @@ internal class NodeHost private constructor(
   override fun reactions(messageId: ByteArray): List<Reaction> =
     run { n -> n.reactions(messageId).map { Reaction(it.fromMe, it.reaction.toLong()) } }
 
+  override fun reactionsFor(messageIds: List<ByteArray>): List<MessageReactions> =
+    run { n ->
+      messageIds.mapNotNull { id ->
+        val r = n.reactions(id)
+        if (r.isEmpty()) null else MessageReactions(id, r.map { Reaction(it.fromMe, it.reaction.toLong()) })
+      }
+    }
+
   override fun editMessage(contactId: ByteArray, messageId: ByteArray, text: String) {
     run { it.editMessage(contactId, messageId, text, now()) }
     relay?.outboxChanged()

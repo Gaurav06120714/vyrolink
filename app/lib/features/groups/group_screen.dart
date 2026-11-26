@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:vl_host/vl_host.dart';
 
 import '../../app/failure.dart';
+import '../../app/live.dart';
 import '../../app/services.dart';
 import '../../design/tokens.dart';
 import '../../design/widgets/avatar.dart';
@@ -58,7 +59,9 @@ class _GroupScreenState extends State<GroupScreen> {
     super.dispose();
   }
 
-  Future<void> _load() async {
+  late final _load = Serial(_fetch).run;
+
+  Future<void> _fetch() async {
     try {
       _me ??= await _s.call((api) => api.myFingerprint());
       final group = (await _s.call((api) => api.groups()))

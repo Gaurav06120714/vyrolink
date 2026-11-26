@@ -886,6 +886,57 @@ class Reaction {
   }
 }
 
+/// The reactions on one message, from [VlHostApi.reactionsFor].
+class MessageReactions {
+  MessageReactions({
+    required this.messageId,
+    required this.reactions,
+  });
+
+  Uint8List messageId;
+
+  List<Reaction> reactions;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      messageId,
+      reactions,
+    ];
+  }
+
+  Object encode() {
+    return _toList();  }
+
+  static MessageReactions decode(Object result) {
+    result as List<Object?>;
+    return MessageReactions(
+      messageId: result[0]! as Uint8List,
+      reactions: (result[1]! as List<Object?>).cast<Reaction>(),
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! MessageReactions || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(messageId, other.messageId) && _deepEquals(reactions, other.reactions);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'MessageReactions(messageId: $messageId, reactions: $reactions)';
+  }
+}
+
 class MessageEvent {
   MessageEvent({
     required this.atSecs,
@@ -1391,26 +1442,29 @@ class _PigeonCodec extends StandardMessageCodec {
     }    else if (value is Reaction) {
       buffer.putUint8(142);
       writeValue(buffer, value.encode());
-    }    else if (value is MessageEvent) {
+    }    else if (value is MessageReactions) {
       buffer.putUint8(143);
       writeValue(buffer, value.encode());
-    }    else if (value is GroupMember) {
+    }    else if (value is MessageEvent) {
       buffer.putUint8(144);
       writeValue(buffer, value.encode());
-    }    else if (value is Group) {
+    }    else if (value is GroupMember) {
       buffer.putUint8(145);
       writeValue(buffer, value.encode());
-    }    else if (value is GroupMessage) {
+    }    else if (value is Group) {
       buffer.putUint8(146);
       writeValue(buffer, value.encode());
-    }    else if (value is GroupDelivery) {
+    }    else if (value is GroupMessage) {
       buffer.putUint8(147);
       writeValue(buffer, value.encode());
-    }    else if (value is QrCode) {
+    }    else if (value is GroupDelivery) {
       buffer.putUint8(148);
       writeValue(buffer, value.encode());
-    }    else if (value is NetworkStatus) {
+    }    else if (value is QrCode) {
       buffer.putUint8(149);
+      writeValue(buffer, value.encode());
+    }    else if (value is NetworkStatus) {
+      buffer.putUint8(150);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -1452,18 +1506,20 @@ class _PigeonCodec extends StandardMessageCodec {
       case 142:
         return Reaction.decode(readValue(buffer)!);
       case 143:
-        return MessageEvent.decode(readValue(buffer)!);
+        return MessageReactions.decode(readValue(buffer)!);
       case 144:
-        return GroupMember.decode(readValue(buffer)!);
+        return MessageEvent.decode(readValue(buffer)!);
       case 145:
-        return Group.decode(readValue(buffer)!);
+        return GroupMember.decode(readValue(buffer)!);
       case 146:
-        return GroupMessage.decode(readValue(buffer)!);
+        return Group.decode(readValue(buffer)!);
       case 147:
-        return GroupDelivery.decode(readValue(buffer)!);
+        return GroupMessage.decode(readValue(buffer)!);
       case 148:
-        return QrCode.decode(readValue(buffer)!);
+        return GroupDelivery.decode(readValue(buffer)!);
       case 149:
+        return QrCode.decode(readValue(buffer)!);
+      case 150:
         return NetworkStatus.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -1982,6 +2038,26 @@ class VlHostApi {
     )
     ;
     return (pigeonVar_replyValue! as List<Object?>).cast<Reaction>();
+  }
+
+  /// Reactions for many messages in one call; messages without any are left out.
+  Future<List<MessageReactions>> reactionsFor(List<Uint8List> messageIds) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.vl_host.VlHostApi.reactionsFor$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[messageIds]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return (pigeonVar_replyValue! as List<Object?>).cast<MessageReactions>();
   }
 
   Future<void> editMessage(Uint8List contactId, Uint8List messageId, String text) async {

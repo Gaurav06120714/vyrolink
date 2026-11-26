@@ -7,6 +7,7 @@ import 'package:vl_host/vl_host.dart';
 
 import '../../app/failure.dart';
 import '../../app/routes.dart';
+import '../../app/live.dart';
 import '../../app/services.dart';
 import '../../design/tokens.dart';
 import '../../design/widgets/avatar.dart';
@@ -103,18 +104,17 @@ class _ConversationScreenState extends State<ConversationScreen> with WidgetsBin
     _s.call((api) => api.saveDraft(widget.contactId, _text.text)).ignore();
   }
 
-  Future<void> _load() async {
+  late final _load = Serial(_fetch).run;
+
+  Future<void> _fetch() async {
     try {
       final contacts = await _s.call((api) => api.contacts());
       final contact = contacts.where((c) => idKey(c.contactId) == idKey(widget.contactId)).firstOrNull;
       final messages = await _s.call((api) => api.conversation(widget.contactId, _limit));
-      final reactions = <String, List<Reaction>>{};
-      await Future.wait([
-        for (final m in messages.where((m) => !m.deleted))
-          _s.call((api) => api.reactions(m.messageId)).then((r) {
-            if (r.isNotEmpty) reactions[idKey(m.messageId)] = r;
-          }),
-      ]);
+      final ids = [for (final m in messages) if (!m.deleted) m.messageId];
+      final reactions = {
+        for (final r in await _s.call((api) => api.reactionsFor(ids))) idKey(r.messageId): r.reactions,
+      };
       final timer = contact == null ? 0 : await _s.call((api) => api.disappearingTimer(widget.contactId));
       if (!mounted) return;
       setState(() {

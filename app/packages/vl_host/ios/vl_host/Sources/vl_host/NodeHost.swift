@@ -267,6 +267,16 @@ final class NodeHost: VlHostApi {
     try run { try $0.reactions(messageId: messageId.data).map { Reaction(fromMe: $0.fromMe, reaction: Int64($0.reaction)) } }
   }
 
+  func reactionsFor(messageIds: [FlutterStandardTypedData]) throws -> [MessageReactions] {
+    try run { node in
+      try messageIds.compactMap { id in
+        let r = try node.reactions(messageId: id.data)
+        return r.isEmpty
+          ? nil : MessageReactions(messageId: id, reactions: r.map { Reaction(fromMe: $0.fromMe, reaction: Int64($0.reaction)) })
+      }
+    }
+  }
+
   func editMessage(contactId: FlutterStandardTypedData, messageId: FlutterStandardTypedData, text: String) throws {
     try run { try $0.editMessage(contactId: contactId.data, messageId: messageId.data, text: text, nowSecs: now()) }
     relay?.outboxChanged()

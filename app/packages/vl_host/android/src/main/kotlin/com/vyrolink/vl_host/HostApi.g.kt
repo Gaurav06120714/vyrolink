@@ -882,6 +882,51 @@ data class Reaction (
   }
 }
 
+/**
+ * The reactions on one message, from [VlHostApi.reactionsFor].
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class MessageReactions (
+  val messageId: ByteArray,
+  val reactions: List<Reaction>
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): MessageReactions {
+      val messageId = pigeonVar_list[0] as ByteArray
+      val reactions = pigeonVar_list[1] as List<Reaction>
+      return MessageReactions(messageId, reactions)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      messageId,
+      reactions,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as MessageReactions
+    return HostApiPigeonUtils.deepEquals(this.messageId, other.messageId) && HostApiPigeonUtils.deepEquals(this.reactions, other.reactions)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + HostApiPigeonUtils.deepHash(this.messageId)
+    result = 31 * result + HostApiPigeonUtils.deepHash(this.reactions)
+    return result
+  }
+  override fun toString(): String {
+    return "MessageReactions(messageId=${messageId.contentToString()}, reactions=$reactions)"
+  }
+}
+
 /** Generated class from Pigeon that represents data sent in messages. */
 data class MessageEvent (
   val atSecs: Long,
@@ -1334,35 +1379,40 @@ private open class HostApiPigeonCodec : StandardMessageCodec() {
       }
       143.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          MessageEvent.fromList(it)
+          MessageReactions.fromList(it)
         }
       }
       144.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          GroupMember.fromList(it)
+          MessageEvent.fromList(it)
         }
       }
       145.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          Group.fromList(it)
+          GroupMember.fromList(it)
         }
       }
       146.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          GroupMessage.fromList(it)
+          Group.fromList(it)
         }
       }
       147.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          GroupDelivery.fromList(it)
+          GroupMessage.fromList(it)
         }
       }
       148.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          QrCode.fromList(it)
+          GroupDelivery.fromList(it)
         }
       }
       149.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          QrCode.fromList(it)
+        }
+      }
+      150.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           NetworkStatus.fromList(it)
         }
@@ -1428,32 +1478,36 @@ private open class HostApiPigeonCodec : StandardMessageCodec() {
         stream.write(142)
         writeValue(stream, value.toList())
       }
-      is MessageEvent -> {
+      is MessageReactions -> {
         stream.write(143)
         writeValue(stream, value.toList())
       }
-      is GroupMember -> {
+      is MessageEvent -> {
         stream.write(144)
         writeValue(stream, value.toList())
       }
-      is Group -> {
+      is GroupMember -> {
         stream.write(145)
         writeValue(stream, value.toList())
       }
-      is GroupMessage -> {
+      is Group -> {
         stream.write(146)
         writeValue(stream, value.toList())
       }
-      is GroupDelivery -> {
+      is GroupMessage -> {
         stream.write(147)
         writeValue(stream, value.toList())
       }
-      is QrCode -> {
+      is GroupDelivery -> {
         stream.write(148)
         writeValue(stream, value.toList())
       }
-      is NetworkStatus -> {
+      is QrCode -> {
         stream.write(149)
+        writeValue(stream, value.toList())
+      }
+      is NetworkStatus -> {
+        stream.write(150)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -1510,6 +1564,8 @@ interface VlHostApi {
   fun sendMessage(contactId: ByteArray, text: String, replyTo: ByteArray?, forwarded: Boolean): ByteArray
   fun react(contactId: ByteArray, messageId: ByteArray, reaction: Long)
   fun reactions(messageId: ByteArray): List<Reaction>
+  /** Reactions for many messages in one call; messages without any are left out. */
+  fun reactionsFor(messageIds: List<ByteArray>): List<MessageReactions>
   fun editMessage(contactId: ByteArray, messageId: ByteArray, text: String)
   fun deleteForEveryone(contactId: ByteArray, messageId: ByteArray)
   fun deleteForMe(messageId: ByteArray)
@@ -2046,6 +2102,23 @@ interface VlHostApi {
             val messageIdArg = args[0] as ByteArray
             val wrapped: List<Any?> = try {
               listOf(api.reactions(messageIdArg))
+            } catch (exception: Throwable) {
+              HostApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.vl_host.VlHostApi.reactionsFor$separatedMessageChannelSuffix", codec, taskQueue)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val messageIdsArg = args[0] as List<ByteArray>
+            val wrapped: List<Any?> = try {
+              listOf(api.reactionsFor(messageIdsArg))
             } catch (exception: Throwable) {
               HostApiPigeonUtils.wrapError(exception)
             }

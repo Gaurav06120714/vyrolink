@@ -47,11 +47,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  /// Network counters change without data events (scanning, radio state), so
-  /// refresh them every few seconds while the app is in front.
+  /// The relay pushes status on every link and radio change (networkChanged);
+  /// this slow refresh only catches quiet counters such as charging.
   void _startPolling() {
     _poll?.cancel();
-    _poll = Timer.periodic(const Duration(seconds: 5), (_) => context.services.refreshNetwork());
+    _poll = Timer.periodic(const Duration(seconds: 30), (_) => context.services.refreshNetwork());
   }
 
   @override

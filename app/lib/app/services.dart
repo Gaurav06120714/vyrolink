@@ -46,7 +46,11 @@ class AppServices implements VlEventsApi {
   void dataChanged() => bump();
 
   @override
-  void networkChanged(NetworkStatus status) => network.value = status;
+  void networkChanged(NetworkStatus status) {
+    network.value = status;
+    // The relay sends this when links open or close, which is when nearby changes.
+    unawaited(_refreshNearby());
+  }
 
   @override
   void qrScanned(String text) => _scans.add(text);
@@ -80,11 +84,19 @@ class AppServices implements VlEventsApi {
   Future<void> refreshNetwork() async {
     try {
       network.value = await api.networkStatus();
+    } on PlatformException {
+      // The relay is not set up yet; the network screen shows "unknown".
+    }
+    await _refreshNearby();
+  }
+
+  Future<void> _refreshNearby() async {
+    try {
       final seen = await api.nearbyContacts(nearbyWindowSecs);
       final next = {for (final n in seen) idKey(n.contactId): n.seenSecs};
       if (!mapEquals(next, nearby.value)) nearby.value = next;
     } on PlatformException {
-      // The relay is not set up yet; the network screen shows "unknown".
+      // Not set up yet.
     }
   }
 

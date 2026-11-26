@@ -863,6 +863,48 @@ struct Reaction: Hashable, CustomStringConvertible {
   }
 }
 
+/// The reactions on one message, from [VlHostApi.reactionsFor].
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct MessageReactions: Hashable, CustomStringConvertible {
+  var messageId: FlutterStandardTypedData
+  var reactions: [Reaction]
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> MessageReactions? {
+    let messageId = pigeonVar_list[0] as! FlutterStandardTypedData
+    let reactions = pigeonVar_list[1] as! [Reaction]
+
+    return MessageReactions(
+      messageId: messageId,
+      reactions: reactions
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      messageId,
+      reactions,
+    ]
+  }
+  static func == (lhs: MessageReactions, rhs: MessageReactions) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return HostApiPigeonInternal.deepEquals(lhs.messageId, rhs.messageId) && HostApiPigeonInternal.deepEquals(lhs.reactions, rhs.reactions)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("MessageReactions")
+    HostApiPigeonInternal.deepHash(value: messageId, hasher: &hasher)
+    HostApiPigeonInternal.deepHash(value: reactions, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "MessageReactions(messageId: \(String(describing: messageId)), reactions: \(String(describing: reactions)))"
+  }
+}
+
 /// Generated class from Pigeon that represents data sent in messages.
 struct MessageEvent: Hashable, CustomStringConvertible {
   var atSecs: Int64
@@ -1294,18 +1336,20 @@ private class HostApiPigeonCodecReader: FlutterStandardReader {
     case 142:
       return Reaction.fromList(self.readValue() as! [Any?])
     case 143:
-      return MessageEvent.fromList(self.readValue() as! [Any?])
+      return MessageReactions.fromList(self.readValue() as! [Any?])
     case 144:
-      return GroupMember.fromList(self.readValue() as! [Any?])
+      return MessageEvent.fromList(self.readValue() as! [Any?])
     case 145:
-      return Group.fromList(self.readValue() as! [Any?])
+      return GroupMember.fromList(self.readValue() as! [Any?])
     case 146:
-      return GroupMessage.fromList(self.readValue() as! [Any?])
+      return Group.fromList(self.readValue() as! [Any?])
     case 147:
-      return GroupDelivery.fromList(self.readValue() as! [Any?])
+      return GroupMessage.fromList(self.readValue() as! [Any?])
     case 148:
-      return QrCode.fromList(self.readValue() as! [Any?])
+      return GroupDelivery.fromList(self.readValue() as! [Any?])
     case 149:
+      return QrCode.fromList(self.readValue() as! [Any?])
+    case 150:
       return NetworkStatus.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
@@ -1357,26 +1401,29 @@ private class HostApiPigeonCodecWriter: FlutterStandardWriter {
     } else if let value = value as? Reaction {
       super.writeByte(142)
       super.writeValue(value.toList())
-    } else if let value = value as? MessageEvent {
+    } else if let value = value as? MessageReactions {
       super.writeByte(143)
       super.writeValue(value.toList())
-    } else if let value = value as? GroupMember {
+    } else if let value = value as? MessageEvent {
       super.writeByte(144)
       super.writeValue(value.toList())
-    } else if let value = value as? Group {
+    } else if let value = value as? GroupMember {
       super.writeByte(145)
       super.writeValue(value.toList())
-    } else if let value = value as? GroupMessage {
+    } else if let value = value as? Group {
       super.writeByte(146)
       super.writeValue(value.toList())
-    } else if let value = value as? GroupDelivery {
+    } else if let value = value as? GroupMessage {
       super.writeByte(147)
       super.writeValue(value.toList())
-    } else if let value = value as? QrCode {
+    } else if let value = value as? GroupDelivery {
       super.writeByte(148)
       super.writeValue(value.toList())
-    } else if let value = value as? NetworkStatus {
+    } else if let value = value as? QrCode {
       super.writeByte(149)
+      super.writeValue(value.toList())
+    } else if let value = value as? NetworkStatus {
+      super.writeByte(150)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
@@ -1439,6 +1486,8 @@ protocol VlHostApi {
   func sendMessage(contactId: FlutterStandardTypedData, text: String, replyTo: FlutterStandardTypedData?, forwarded: Bool) throws -> FlutterStandardTypedData
   func react(contactId: FlutterStandardTypedData, messageId: FlutterStandardTypedData, reaction: Int64) throws
   func reactions(messageId: FlutterStandardTypedData) throws -> [Reaction]
+  /// Reactions for many messages in one call; messages without any are left out.
+  func reactionsFor(messageIds: [FlutterStandardTypedData]) throws -> [MessageReactions]
   func editMessage(contactId: FlutterStandardTypedData, messageId: FlutterStandardTypedData, text: String) throws
   func deleteForEveryone(contactId: FlutterStandardTypedData, messageId: FlutterStandardTypedData) throws
   func deleteForMe(messageId: FlutterStandardTypedData) throws
@@ -1976,6 +2025,24 @@ class VlHostApiSetup {
       }
     } else {
       reactionsChannel.setMessageHandler(nil)
+    }
+    /// Reactions for many messages in one call; messages without any are left out.
+    let reactionsForChannel = taskQueue == nil
+      ? FlutterBasicMessageChannel(name: "dev.flutter.pigeon.vl_host.VlHostApi.reactionsFor\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+      : FlutterBasicMessageChannel(name: "dev.flutter.pigeon.vl_host.VlHostApi.reactionsFor\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec, taskQueue: taskQueue)
+    if let api = api {
+      reactionsForChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let messageIdsArg = args[0] as! [FlutterStandardTypedData]
+        do {
+          let result = try api.reactionsFor(messageIds: messageIdsArg)
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      reactionsForChannel.setMessageHandler(nil)
     }
     let editMessageChannel = taskQueue == nil
       ? FlutterBasicMessageChannel(name: "dev.flutter.pigeon.vl_host.VlHostApi.editMessage\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
