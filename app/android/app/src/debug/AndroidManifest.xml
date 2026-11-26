@@ -4,4 +4,6 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Local test mailbox over HTTP (debug only; see res/xml). -->
+    <application android:networkSecurityConfig="@xml/network_security_config" />
 </manifest>

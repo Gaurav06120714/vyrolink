@@ -21,26 +21,32 @@ class VlHostPlugin : FlutterPlugin, ActivityAware {
   companion object {
     @Volatile
     var inForeground = false
+
+    /** The attached Flutter engine's event channel (the relay outlives engines). */
+    @Volatile private var events: VlEventsApi? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
   }
 
   private lateinit var host: NodeHost
   private lateinit var permissions: Permissions
   private lateinit var ui: SystemUi
   private var binding: ActivityPluginBinding? = null
-  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
   private val background = Executors.newSingleThreadExecutor()
 
   override fun onAttachedToEngine(b: FlutterPlugin.FlutterPluginBinding) {
     val context = b.applicationContext
-    val events = VlEventsApi(b.binaryMessenger)
-    permissions = Permissions(context)
-    ui = SystemUi(context)
-    host = NodeHost(context, permissions, ui)
-    host.relay = BleRelay(
-      context, permissions, { host.node },
-      onDataChanged = { scope.launch { runCatching { events.dataChanged() } } },
-      onStatus = { s -> scope.launch { runCatching { events.networkChanged(s) } } },
-    )
+    events = VlEventsApi(b.binaryMessenger)
+    host = NodeHost.shared(context)
+    permissions = host.permissions
+    ui = host.ui
+    if (host.relay == null) {
+      val h = host
+      h.relay = BleRelay(
+        context, permissions, { h.node },
+        onDataChanged = { scope.launch { runCatching { events?.dataChanged() } } },
+        onStatus = { s -> scope.launch { runCatching { events?.networkChanged(s) } } },
+      )
+    }
     host.openIfProvisioned()
     host.node?.let { n ->
       if (runCatching { n.hasIdentity() && n.setting(NodeHost.RELAY_SETTING) == "1" }.getOrDefault(false)) {
@@ -51,7 +57,7 @@ class VlHostPlugin : FlutterPlugin, ActivityAware {
     VlHostApi.setUp(b.binaryMessenger, host)
     b.platformViewRegistry.registerViewFactory(
       "vl_host/qr_scanner",
-      QrScannerFactory({ binding?.activity as? LifecycleOwner }) { text -> scope.launch { runCatching { events.qrScanned(text) } } },
+      QrScannerFactory({ binding?.activity as? LifecycleOwner }) { text -> scope.launch { runCatching { events?.qrScanned(text) } } },
     )
     ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
       override fun onStart(owner: LifecycleOwner) {

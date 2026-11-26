@@ -92,6 +92,8 @@ class AppServices implements VlEventsApi {
   Future<void> applyInternet() async {
     // The web chat has no Bluetooth, so there the mailbox is always on.
     final on = startup.hasIdentity && (kIsWeb || await call((api) => api.setting(InternetSync.enabledKey)) == '1');
+    // The Android background job (InternetSync.kt) reads the mailbox from here.
+    if (on && !kIsWeb) await call((api) => api.setSetting(InternetSync.urlKey, InternetSync.mailbox));
     on ? internet.start() : internet.stop();
   }
 

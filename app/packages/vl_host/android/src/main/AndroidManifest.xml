@@ -18,12 +18,19 @@
   <!-- Only when the user taps "Share location" (ADR-034); Bluetooth never uses it. -->
   <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
   <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+  <!-- Keeps the optional internet sync job (ADR-039) scheduled after a restart. -->
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
   <application>
     <service
       android:name="com.vyrolink.vl_host.RelayService"
       android:exported="false"
       android:foregroundServiceType="connectedDevice" />
+    <!-- Optional internet mailbox sync while the app is closed (ADR-039). -->
+    <service
+      android:name="com.vyrolink.vl_host.InternetSyncJob"
+      android:exported="false"
+      android:permission="android.permission.BIND_JOB_SERVICE" />
     <!-- Shares one attachment at a time from the cache, read-only. -->
     <provider
       android:name="androidx.core.content.FileProvider"

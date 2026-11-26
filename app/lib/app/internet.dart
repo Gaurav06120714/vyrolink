@@ -20,6 +20,7 @@ class InternetSync {
   final VoidCallback? onNewMail;
 
   static const enabledKey = 'internet.enabled';
+  static const urlKey = 'internet.url';
   static const mailbox = String.fromEnvironment('VL_MAILBOX', defaultValue: 'https://vyrolink-mailbox.onrender.com');
   static const every = Duration(seconds: 10);
 

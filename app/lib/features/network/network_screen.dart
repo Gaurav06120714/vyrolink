@@ -413,7 +413,8 @@ class _RelaySettingsScreenState extends State<RelaySettingsScreen> {
                   subtitle: const Text(
                     'Also passes sealed mail through the VYRO LINK mailbox, so messages get through when '
                     'either phone has a connection. The mailbox cannot read them, but it sees when this '
-                    'phone connects. Off: Bluetooth only, no internet at all.',
+                    'phone connects: every 10 s while the app is open, and on Android about every 15 minutes '
+                    'while it is closed. Off: Bluetooth only, no internet at all.',
                   ),
                   value: _internet!,
                   onChanged: _setInternet,

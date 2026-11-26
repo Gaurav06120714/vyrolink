@@ -24,12 +24,23 @@ private fun Long.toU32(): UInt = coerceIn(0L, UInt.MAX_VALUE.toLong()).toUInt()
  * Pigeon runs handlers on one background task queue; Bluetooth runs on its own
  * thread. VlNode is internally locked, so both may call it.
  */
-internal class NodeHost(
+internal class NodeHost private constructor(
   private val context: Context,
-  private val permissions: Permissions,
-  private val ui: SystemUi,
+  val permissions: Permissions,
+  val ui: SystemUi,
 ) : VlHostApi {
   companion object {
+    @Volatile private var instance: NodeHost? = null
+
+    /**
+     * The one host, and so the one open node, of this process: shared by the
+     * Flutter plugin and background jobs. Two nodes on the same databases
+     * could each advance the same Olm session and lose messages.
+     */
+    fun shared(context: Context): NodeHost = instance ?: synchronized(this) {
+      instance ?: context.applicationContext.let { NodeHost(it, Permissions(it), SystemUi(it)) }.also { instance = it }
+    }
+
     const val RELAY_SETTING = "relay.enabled"
     const val MODE_SETTING = "relay.mode"
     const val CARRY_CAP_SETTING = "relay.carry_cap_mb"
@@ -89,6 +100,7 @@ internal class NodeHost(
   override fun start(): StartupInfo = try {
     val n = open()
     if (n.hasIdentity()) runCatching { backup.save(n.identityBackup()) }
+    if (n.hasIdentity()) InternetSync.schedule(context, n.setting(InternetSync.ENABLED) == "1")
     if (n.hasIdentity() && n.setting(RELAY_SETTING) == "1") {
       relay?.setMode(savedMode())
       relay?.setEnabled(true)
@@ -112,7 +124,10 @@ internal class NodeHost(
   override fun internetTags(): List<ByteArray> = run { it.internetTags() }
   override fun receiveInternet(envelope: ByteArray): Boolean = run { it.receiveInternet(envelope, now()) }
   override fun setting(key: String): String? = run { it.setting(key) }
-  override fun setSetting(key: String, value: String?) = run { it.setSetting(key, value) }
+  override fun setSetting(key: String, value: String?) {
+    run { it.setSetting(key, value) }
+    if (key == InternetSync.ENABLED) InternetSync.schedule(context, value == "1")
+  }
   override fun maintain() = run { it.maintain(now()) }
   override fun myIdCode(): String = run { it.myIdCode() }
 
@@ -175,6 +190,7 @@ internal class NodeHost(
   }
 
   override fun panicWipe() {
+    InternetSync.schedule(context, false)
     relay?.shutdown()
     RelayService.stop(context)
     peer?.destroy()
