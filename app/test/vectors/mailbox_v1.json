@@ -1,0 +1,35 @@
+{
+  "about": "Mailbox protocol v1 (ADR-039). Checked by app/test/mailbox_vectors_test.dart (Dart, lib/app/internet.dart) and vl_host InternetSyncTest.kt (Kotlin, InternetSync.kt), so the two copies cannot drift. Standard base64 with padding, no line breaks.",
+  "envelopes_hex": [
+    "fbffbf0001",
+    "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "ffffffffffffff"
+  ],
+  "put_body": {
+    "envelopes": [
+      "+/+/AAE=",
+      "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4v",
+      "/////////w=="
+    ]
+  },
+  "tags_hex": [
+    "3efffe3efffe3efffe3efffe3efffe3e",
+    "00000000000000000000000000000000"
+  ],
+  "get_body": {
+    "tags": [
+      "Pv/+Pv/+Pv/+Pv/+Pv/+Pg==",
+      "AAAAAAAAAAAAAAAAAAAAAA=="
+    ]
+  },
+  "get_response": {
+    "envelopes": [
+      "AQID",
+      "+vr6+vr6+vr6+vr6+vr6+vr6+vr6+vr6+vr6+vr6+vr6"
+    ]
+  },
+  "received_hex": [
+    "010203",
+    "fafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafa"
+  ]
+}

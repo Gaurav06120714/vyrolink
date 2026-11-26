@@ -15,4 +15,11 @@ CARGO_PROFILE_RELEASE_OPT_LEVEL=s \
   cargo build -p vl-wasm --target wasm32-unknown-unknown --release --locked
 rm -rf "$ROOT/app/web/vlcore"
 wasm-bindgen --target web --no-typescript --out-dir "$ROOT/app/web/vlcore" target/wasm32-unknown-unknown/release/vl_wasm.wasm
+# Shrink further with binaryen (brew install binaryen), when installed. The
+# features are the ones rustc enables by default for wasm32.
+if command -v wasm-opt >/dev/null; then
+  W="$ROOT/app/web/vlcore/vl_wasm_bg.wasm"
+  wasm-opt -Oz --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext \
+    --enable-mutable-globals --enable-reference-types --enable-multivalue "$W" -o "$W"
+fi
 ls -la "$ROOT/app/web/vlcore"

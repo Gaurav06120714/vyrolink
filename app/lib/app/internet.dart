@@ -43,6 +43,13 @@ class InternetSync {
     _timer = null;
   }
 
+  // The wire format (test/vectors/mailbox_v1.json; same in InternetSync.kt).
+  static Map<String, Object> putBody(List<Uint8List> envelopes) => {'envelopes': envelopes.map(base64Encode).toList()};
+  static Map<String, Object> getBody(List<Uint8List> tags) => {'tags': tags.map(base64Encode).toList()};
+  static List<Uint8List> envelopesIn(Map<String, dynamic> reply) => [
+    for (final e in (reply['envelopes'] as List).cast<String>()) base64Decode(e),
+  ];
+
   Future<Map<String, dynamic>> _post(String path, Map<String, Object> body) async {
     // A free Render instance can take most of a minute to wake up.
     final r = await _http
@@ -63,16 +70,15 @@ class InternetSync {
       for (var i = 0; i < 4; i++) {
         final out = await api.internetOutbox();
         if (out.isEmpty) break;
-        await _post('/v1/put', {'envelopes': out.map(base64Encode).toList()});
+        await _post('/v1/put', putBody(out));
         await api.internetUploaded(out);
         fresh = true;
         if (out.length < 64) break;
       }
       final tags = await api.internetTags();
       if (tags.isNotEmpty) {
-        final got = await _post('/v1/get', {'tags': tags.map(base64Encode).toList()});
-        for (final e in (got['envelopes'] as List).cast<String>()) {
-          fresh |= await api.receiveInternet(base64Decode(e));
+        for (final e in envelopesIn(await _post('/v1/get', getBody(tags)))) {
+          fresh |= await api.receiveInternet(e);
         }
       }
       if (fresh) onNewMail?.call();

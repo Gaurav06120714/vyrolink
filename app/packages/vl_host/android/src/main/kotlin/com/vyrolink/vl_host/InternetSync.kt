@@ -6,7 +6,6 @@ import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
-import android.util.Base64
 import java.net.HttpURLConnection
 import java.net.URL
 import org.json.JSONArray
@@ -46,7 +45,14 @@ internal object InternetSync {
     }
   }
 
-  private fun b64(bytes: ByteArray) = Base64.encodeToString(bytes, Base64.NO_WRAP)
+  // The wire format (app/test/vectors/mailbox_v1.json; same in lib/app/internet.dart).
+  private fun b64(bytes: ByteArray) = java.util.Base64.getEncoder().encodeToString(bytes)
+  internal fun putBody(envelopes: List<ByteArray>) = JSONObject().put("envelopes", JSONArray(envelopes.map(::b64)))
+  internal fun getBody(tags: List<ByteArray>) = JSONObject().put("tags", JSONArray(tags.map(::b64)))
+  internal fun envelopesIn(reply: JSONObject): List<ByteArray> {
+    val a = reply.getJSONArray("envelopes")
+    return List(a.length()) { java.util.Base64.getDecoder().decode(a.getString(it)) }
+  }
 
   /** One round: upload what the mailbox lacks, then fetch my mail. True if new mail arrived. */
   @Synchronized
@@ -55,16 +61,15 @@ internal object InternetSync {
     for (i in 0 until 4) {
       val out = node.internetOutbox(nowSecs())
       if (out.isEmpty()) break
-      post(base, "/v1/put", JSONObject().put("envelopes", JSONArray(out.map(::b64))))
+      post(base, "/v1/put", putBody(out))
       node.internetUploaded(out, nowSecs())
       if (out.size < BATCH) break
     }
     val tags = node.internetTags()
     if (tags.isEmpty()) return false
-    val got = post(base, "/v1/get", JSONObject().put("tags", JSONArray(tags.map(::b64)))).getJSONArray("envelopes")
     var fresh = false
-    for (i in 0 until got.length()) {
-      fresh = node.receiveInternet(Base64.decode(got.getString(i), Base64.NO_WRAP), nowSecs()) or fresh
+    for (e in envelopesIn(post(base, "/v1/get", getBody(tags)))) {
+      fresh = node.receiveInternet(e, nowSecs()) or fresh
     }
     return fresh
   }

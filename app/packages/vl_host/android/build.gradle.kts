@@ -87,4 +87,6 @@ dependencies {
     // Same ID after a reinstall on this phone (ADR-038); device-only, no cloud copy.
     implementation("com.google.android.gms:play-services-auth-blockstore:16.4.0")
     testImplementation("org.jetbrains.kotlin:kotlin-test")
+    // org.json is only a stub in JVM unit tests; this is the real one.
+    testImplementation("org.json:json:20250517")
 }

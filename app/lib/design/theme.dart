@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 
@@ -63,12 +64,19 @@ ThemeData buildTheme(Brightness brightness, TargetPlatform platform) {
     highlightColor: ios ? c.text.withValues(alpha: 0.06) : null,
     materialTapTargetSize: MaterialTapTargetSize.padded,
     visualDensity: VisualDensity.standard,
-    pageTransitionsTheme: const PageTransitionsTheme(
-      builders: {
-        TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
-        TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
-      },
-    ),
+    // Web and desktop: a short fade, so clicks right after opening a screen
+    // are not lost to a 300 ms slide.
+    pageTransitionsTheme: kIsWeb
+        ? PageTransitionsTheme(builders: {for (final p in TargetPlatform.values) p: const _QuickFade()})
+        : const PageTransitionsTheme(
+            builders: {
+              TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+              TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
+              TargetPlatform.macOS: _QuickFade(),
+              TargetPlatform.windows: _QuickFade(),
+              TargetPlatform.linux: _QuickFade(),
+            },
+          ),
     appBarTheme: AppBarTheme(
       backgroundColor: c.bg,
       foregroundColor: c.text,
@@ -208,3 +216,22 @@ TextStyle monoStyle(BuildContext context) => TextStyle(
   fontFeatures: const [FontFeature.tabularFigures()],
   color: VlColors.of(context).text,
 );
+
+class _QuickFade extends PageTransitionsBuilder {
+  const _QuickFade();
+
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 120);
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) => FadeTransition(
+    opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
+    child: child,
+  );
+}

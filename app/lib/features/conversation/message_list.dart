@@ -269,75 +269,79 @@ class Bubble extends StatelessWidget {
                   padding: const EdgeInsetsDirectional.only(start: Space.m, bottom: 2),
                   child: Text(data.author!, style: t.labelMedium!.copyWith(color: c.accent)),
                 ),
-              GestureDetector(
-                onLongPress: onLongPress,
-                // Right-click with a mouse (web chat, desktop) opens the same actions.
-                onSecondaryTap: onLongPress,
-                child: Container(
-                  padding: const EdgeInsets.fromLTRB(Space.m, Space.s, Space.m, 6),
-                  decoration: BoxDecoration(
-                    color: bg,
-                    borderRadius: radius,
-                    border: data.deleted ? Border.all(color: c.divider) : null,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (data.forwarded && !data.deleted)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 2),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.shortcut_rounded, size: 14, color: meta),
-                              const SizedBox(width: 4),
-                              Text(
-                                'Forwarded',
-                                style: t.labelSmall!.copyWith(color: meta, fontStyle: FontStyle.italic),
-                              ),
-                            ],
+              _HoverActions(
+                outgoing: out,
+                onActions: onLongPress,
+                child: GestureDetector(
+                  onLongPress: onLongPress,
+                  // Right-click with a mouse (web chat, desktop) opens the same actions.
+                  onSecondaryTap: onLongPress,
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(Space.m, Space.s, Space.m, 6),
+                    decoration: BoxDecoration(
+                      color: bg,
+                      borderRadius: radius,
+                      border: data.deleted ? Border.all(color: c.divider) : null,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (data.forwarded && !data.deleted)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 2),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.shortcut_rounded, size: 14, color: meta),
+                                const SizedBox(width: 4),
+                                Text(
+                                  'Forwarded',
+                                  style: t.labelSmall!.copyWith(color: meta, fontStyle: FontStyle.italic),
+                                ),
+                              ],
+                            ),
                           ),
+                        if (hasQuote && !data.deleted) _Quote(quoted: quoted, onBubble: out),
+                        if (att != null) AttachmentView(messageId: data.id, info: att, onBubble: out),
+                        if (data.location != null && !data.deleted)
+                          LocationCard(info: data.location!, onBubble: out, label: data.author ?? 'Shared location')
+                        else if (data.poll != null && !data.deleted)
+                          PollCard(pollId: data.id, poll: data.poll!, onBubble: out)
+                        else if (data.intro != null && !data.deleted)
+                          IntroCard(body: body, intro: data.intro!, onBubble: out)
+                        else if (body.isNotEmpty || att == null)
+                          Text(
+                            body,
+                            style: t.bodyLarge!.copyWith(color: fg, fontStyle: data.deleted ? FontStyle.italic : null),
+                          ),
+                        const SizedBox(height: 2),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (data.pinned) ...[
+                              Icon(Icons.push_pin_rounded, size: 12, color: meta),
+                              const SizedBox(width: 3),
+                            ],
+                            if (data.starred) ...[
+                              Icon(Icons.star_rounded, size: 12, color: meta),
+                              const SizedBox(width: 3),
+                            ],
+                            if (data.disappearsAtSecs != null) ...[
+                              Icon(Icons.timer_outlined, size: 12, color: meta),
+                              const SizedBox(width: 3),
+                            ],
+                            if (data.edited && !data.deleted)
+                              Text('Edited · ', style: t.bodySmall!.copyWith(color: meta, fontSize: 12)),
+                            Text(time, style: t.bodySmall!.copyWith(color: meta, fontSize: 12)),
+                            if (data.state != null && !data.deleted) ...[
+                              const SizedBox(width: 4),
+                              DeliveryGlyph(state: data.state!, size: 14, color: meta),
+                            ],
+                          ],
                         ),
-                      if (hasQuote && !data.deleted) _Quote(quoted: quoted, onBubble: out),
-                      if (att != null) AttachmentView(messageId: data.id, info: att, onBubble: out),
-                      if (data.location != null && !data.deleted)
-                        LocationCard(info: data.location!, onBubble: out, label: data.author ?? 'Shared location')
-                      else if (data.poll != null && !data.deleted)
-                        PollCard(pollId: data.id, poll: data.poll!, onBubble: out)
-                      else if (data.intro != null && !data.deleted)
-                        IntroCard(body: body, intro: data.intro!, onBubble: out)
-                      else if (body.isNotEmpty || att == null)
-                        Text(
-                          body,
-                          style: t.bodyLarge!.copyWith(color: fg, fontStyle: data.deleted ? FontStyle.italic : null),
-                        ),
-                      const SizedBox(height: 2),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (data.pinned) ...[
-                            Icon(Icons.push_pin_rounded, size: 12, color: meta),
-                            const SizedBox(width: 3),
-                          ],
-                          if (data.starred) ...[
-                            Icon(Icons.star_rounded, size: 12, color: meta),
-                            const SizedBox(width: 3),
-                          ],
-                          if (data.disappearsAtSecs != null) ...[
-                            Icon(Icons.timer_outlined, size: 12, color: meta),
-                            const SizedBox(width: 3),
-                          ],
-                          if (data.edited && !data.deleted)
-                            Text('Edited · ', style: t.bodySmall!.copyWith(color: meta, fontSize: 12)),
-                          Text(time, style: t.bodySmall!.copyWith(color: meta, fontSize: 12)),
-                          if (data.state != null && !data.deleted) ...[
-                            const SizedBox(width: 4),
-                            DeliveryGlyph(state: data.state!, size: 14, color: meta),
-                          ],
-                        ],
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -364,6 +368,49 @@ class Bubble extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// With a mouse, hovering a message shows a "⋯" button beside it that opens
+/// the same actions as long-press or right-click. Touch screens never show it.
+class _HoverActions extends StatefulWidget {
+  const _HoverActions({required this.outgoing, required this.onActions, required this.child});
+
+  final bool outgoing;
+  final VoidCallback onActions;
+  final Widget child;
+
+  @override
+  State<_HoverActions> createState() => _HoverActionsState();
+}
+
+class _HoverActionsState extends State<_HoverActions> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final button = ExcludeSemantics(
+      child: IconButton(
+        tooltip: 'Message actions',
+        visualDensity: VisualDensity.compact,
+        iconSize: 20,
+        color: VlColors.of(context).text2,
+        icon: const Icon(Icons.more_horiz_rounded),
+        onPressed: widget.onActions,
+      ),
+    );
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (_hover && widget.outgoing) button,
+          Flexible(child: widget.child),
+          if (_hover && !widget.outgoing) button,
+        ],
       ),
     );
   }

@@ -242,41 +242,45 @@ const sharePoll = 4;
 Future<int?> chooseShare(BuildContext context, {bool location = true}) => showModalBottomSheet<int>(
   context: context,
   useSafeArea: true,
+  // Scrolls when the screen is short (landscape phone, small window).
+  isScrollControlled: true,
   builder: (sheet) => SafeArea(
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ListTile(
-          leading: const Icon(Icons.photo_outlined),
-          title: const Text('Photo'),
-          subtitle: const Text(
-            kIsWeb
-                ? 'Compressed to 16 KB, the most one message carries'
-                : 'Compressed to 16 KB so it can travel over Bluetooth',
-          ),
-          onTap: () => Navigator.pop(sheet, attachmentImage),
-        ),
-        ListTile(
-          leading: const Icon(Icons.description_outlined),
-          title: const Text('File'),
-          subtitle: const Text('Up to 64 KB'),
-          onTap: () => Navigator.pop(sheet, attachmentFile),
-        ),
-        if (location)
+    child: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
           ListTile(
-            leading: const Icon(Icons.location_on_outlined),
-            title: const Text('Location'),
-            subtitle: const Text('Your current position, once, encrypted'),
-            onTap: () => Navigator.pop(sheet, shareLocation),
+            leading: const Icon(Icons.photo_outlined),
+            title: const Text('Photo'),
+            subtitle: const Text(
+              kIsWeb
+                  ? 'Compressed to 16 KB, the most one message carries'
+                  : 'Compressed to 16 KB so it can travel over Bluetooth',
+            ),
+            onTap: () => Navigator.pop(sheet, attachmentImage),
           ),
-        ListTile(
-          leading: const Icon(Icons.poll_outlined),
-          title: const Text('Poll'),
-          subtitle: const Text('A question with up to 10 answers'),
-          onTap: () => Navigator.pop(sheet, sharePoll),
-        ),
-        const SizedBox(height: Space.s),
-      ],
+          ListTile(
+            leading: const Icon(Icons.description_outlined),
+            title: const Text('File'),
+            subtitle: const Text('Up to 64 KB'),
+            onTap: () => Navigator.pop(sheet, attachmentFile),
+          ),
+          if (location)
+            ListTile(
+              leading: const Icon(Icons.location_on_outlined),
+              title: const Text('Location'),
+              subtitle: const Text('Your current position, once, encrypted'),
+              onTap: () => Navigator.pop(sheet, shareLocation),
+            ),
+          ListTile(
+            leading: const Icon(Icons.poll_outlined),
+            title: const Text('Poll'),
+            subtitle: const Text('A question with up to 10 answers'),
+            onTap: () => Navigator.pop(sheet, sharePoll),
+          ),
+          const SizedBox(height: Space.s),
+        ],
+      ),
     ),
   ),
 );

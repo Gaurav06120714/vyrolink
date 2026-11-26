@@ -181,9 +181,11 @@ class _Body extends StatelessWidget {
           children: [
             VerifiedBadge(verified: contact.verified),
             const SizedBox(width: Space.xs),
-            Text(
-              contact.verified ? 'Verified in person' : 'Not verified',
-              style: t.bodySmall!.copyWith(color: contact.verified ? c.ok : c.text2),
+            Flexible(
+              child: Text(
+                contact.verified ? 'Verified in person' : 'Not verified',
+                style: t.bodySmall!.copyWith(color: contact.verified ? c.ok : c.text2),
+              ),
             ),
           ],
         ),
