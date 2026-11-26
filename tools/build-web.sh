@@ -11,6 +11,10 @@ MAILBOX="${1:?usage: tools/build-web.sh <mailbox URL>}"; shift
 "$ROOT/tools/build-core-web.sh"
 cd "$ROOT/app"
 flutter build web --release --no-web-resources-cdn --dart-define=VL_MAILBOX="$MAILBOX" "$@"
+# This is a dart2js + CanvasKit build: the skwasm, wimp and webparagraph
+# renderers and debug symbols are never loaded, so do not ship them (~17 MB).
+rm -rf build/web/canvaskit/skwasm* build/web/canvaskit/wimp.* build/web/canvaskit/webparagraph \
+  build/web/.last_build_id build/web/canvaskit/*.symbols build/web/canvaskit/chromium/*.symbols
 # Only the web chat's own scripts may run (ADR-040): limited to the chat's
 # folder, which also keeps out anything a host injects elsewhere on the site.
 # Connections: the mailbox, and fonts Flutter fetches for characters it lacks.

@@ -48,6 +48,7 @@ class _ConversationScreenState extends State<ConversationScreen> with WidgetsBin
   int _limit = _page;
   bool _loaded = false;
   bool _loadingMore = false;
+  bool _pageOnly = false;
   VlFailure? _error;
   Message? _replyTo;
   Message? _editing;
@@ -58,20 +59,20 @@ class _ConversationScreenState extends State<ConversationScreen> with WidgetsBin
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _s.changes.addListener(_load);
+    _s.changes.addListener(_reload);
     _scroll.addListener(() {
       final show = _scroll.hasClients && _scroll.offset > 400;
       if (show != _showJump) setState(() => _showJump = show);
     });
     _text.addListener(_scheduleDraft);
     _restoreDraft();
-    _load();
+    _reload();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _s.changes.removeListener(_load);
+    _s.changes.removeListener(_reload);
     _draftTimer?.cancel();
     if (_editing == null) _saveDraft();
     _text.dispose();
@@ -82,7 +83,7 @@ class _ConversationScreenState extends State<ConversationScreen> with WidgetsBin
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _load();
+    if (state == AppLifecycleState.resumed) _reload();
   }
 
   Future<void> _restoreDraft() async {
@@ -106,16 +107,38 @@ class _ConversationScreenState extends State<ConversationScreen> with WidgetsBin
 
   late final _load = Serial(_fetch).run;
 
+  /// A full reload: data changed, the screen opened or the app came back.
+  void _reload() {
+    _pageOnly = false;
+    _load();
+  }
+
   Future<void> _fetch() async {
+    // Paging alone (nothing changed): keep the contact, timer and known
+    // reactions, and fetch reactions only for the older messages.
+    final pageOnly = _pageOnly && _contact != null;
+    _pageOnly = false;
     try {
-      final contacts = await _s.call((api) => api.contacts());
-      final contact = contacts.where((c) => idKey(c.contactId) == idKey(widget.contactId)).firstOrNull;
+      final contact = pageOnly
+          ? _contact
+          : (await _s.call((api) => api.contacts()))
+                .where((c) => idKey(c.contactId) == idKey(widget.contactId))
+                .firstOrNull;
       final messages = await _s.call((api) => api.conversation(widget.contactId, _limit));
-      final ids = [for (final m in messages) if (!m.deleted) m.messageId];
+      final known = pageOnly ? {for (final m in _messages) idKey(m.messageId)} : const <String>{};
+      final ids = [
+        for (final m in messages)
+          if (!m.deleted && !known.contains(idKey(m.messageId))) m.messageId,
+      ];
       final reactions = {
+        if (pageOnly) ..._reactions,
         for (final r in await _s.call((api) => api.reactionsFor(ids))) idKey(r.messageId): r.reactions,
       };
-      final timer = contact == null ? 0 : await _s.call((api) => api.disappearingTimer(widget.contactId));
+      final timer = pageOnly
+          ? _timer
+          : contact == null
+          ? 0
+          : await _s.call((api) => api.disappearingTimer(widget.contactId));
       if (!mounted) return;
       setState(() {
         _contact = contact;
@@ -128,7 +151,7 @@ class _ConversationScreenState extends State<ConversationScreen> with WidgetsBin
       });
       final visible = ModalRoute.of(context)?.isCurrent ?? true;
       final foreground = WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
-      if (contact != null && visible && foreground && messages.any((m) => !m.outgoing)) {
+      if (!pageOnly && contact != null && visible && foreground && messages.any((m) => !m.outgoing)) {
         final n = await _s.call((api) => api.markRead(widget.contactId));
         if (n > 0) _s.bump();
       }
@@ -141,6 +164,7 @@ class _ConversationScreenState extends State<ConversationScreen> with WidgetsBin
     if (_loadingMore || _messages.length < _limit) return;
     _loadingMore = true;
     _limit += _page;
+    _pageOnly = true;
     _load();
   }
 
@@ -596,7 +620,7 @@ class _ConversationScreenState extends State<ConversationScreen> with WidgetsBin
           const RelayBanner(),
           Expanded(
             child: _error != null && !_loaded
-                ? ErrorState(failure: _error!, onRetry: _load)
+                ? ErrorState(failure: _error!, onRetry: _reload)
                 : !_loaded
                 ? const SizedBox.shrink()
                 : contact == null
