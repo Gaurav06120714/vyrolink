@@ -139,7 +139,11 @@ class _ChatsScreenState extends State<ChatsScreen> {
                 itemCount: entries.length,
                 itemBuilder: (context, i) => _ChatRow(
                   entry: entries[i],
-                  selected: _selected != null && _keyOf(_selected!) == _keyOf(entries[i]),
+                  // Only the two-pane layout shows a selection; on phones a chat is its own page.
+                  selected:
+                      MediaQuery.sizeOf(context).width >= 840 &&
+                      _selected != null &&
+                      _keyOf(_selected!) == _keyOf(entries[i]),
                   onTap: () => _open(entries[i]),
                 ),
               );

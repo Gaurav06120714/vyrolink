@@ -3,6 +3,14 @@
 (() => {
   'use strict';
 
+  // The loading screen in index.html goes away on Flutter's first frame.
+  window.addEventListener('flutter-first-frame', () => {
+    const el = document.getElementById('vl-loading');
+    if (!el) return;
+    el.style.opacity = '0';
+    setTimeout(() => el.remove(), 300);
+  });
+
   // Created before the app starts; vlboot.js resolves it once the core loads.
   window.vlcoreReady = new Promise((resolve, reject) => { window.vlcoreLoaded = [resolve, reject]; });
 

@@ -6,6 +6,7 @@ import '../../app/failure.dart';
 import '../../app/google_account.dart';
 import '../../app/services.dart';
 import '../../design/tokens.dart';
+import '../../design/widgets/brand_mark.dart';
 import '../../design/widgets/states.dart';
 
 /// Doc 16 screens 1, 2 and 13: three explanation pages, identity creation, then
@@ -26,7 +27,6 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   /// The web chat (ADR-040) has no Bluetooth, and says plainly that the app is safer.
   static const _webIntro = [
     _IntroPage(
-      icon: Icons.cloud_sync_rounded,
       title: 'VYRO LINK\nin your browser',
       body: 'Chat with VYRO LINK users from this browser. Messages are end-to-end encrypted here before they leave, then go through the VYRO LINK mailbox, which cannot read them.',
     ),
@@ -44,7 +44,6 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
 
   static const _phoneIntro = [
     _IntroPage(
-      icon: Icons.wifi_off_rounded,
       title: 'Messages without\nthe internet',
       body: 'VYRO LINK needs no SIM, no Wi-Fi and no account. Messages are end-to-end encrypted on your phone before they go anywhere.',
     ),
@@ -192,8 +191,9 @@ class Emblem extends StatelessWidget {
 }
 
 class _IntroPage extends StatelessWidget {
-  const _IntroPage({required this.icon, required this.title, required this.body});
-  final IconData icon;
+  /// No icon: the first page shows the VYRO LINK tile instead.
+  const _IntroPage({this.icon, required this.title, required this.body});
+  final IconData? icon;
   final String title, body;
 
   @override
@@ -205,7 +205,10 @@ class _IntroPage extends StatelessWidget {
       child: Column(
         children: [
           const SizedBox(height: Space.xxl),
-          Emblem(icon: icon),
+          if (icon case final i?)
+            Emblem(icon: i)
+          else
+            const SizedBox.square(dimension: 168, child: Center(child: BrandTile(size: 120))),
           const SizedBox(height: Space.xxl),
           Semantics(
             header: true,

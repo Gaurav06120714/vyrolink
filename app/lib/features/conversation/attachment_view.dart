@@ -1,5 +1,4 @@
-import 'dart:typed_data';
-
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:vl_host/vl_host.dart';
 
@@ -250,7 +249,11 @@ Future<int?> chooseShare(BuildContext context, {bool location = true}) => showMo
         ListTile(
           leading: const Icon(Icons.photo_outlined),
           title: const Text('Photo'),
-          subtitle: const Text('Compressed to 16 KB so it can travel over Bluetooth'),
+          subtitle: const Text(
+            kIsWeb
+                ? 'Compressed to 16 KB, the most one message carries'
+                : 'Compressed to 16 KB so it can travel over Bluetooth',
+          ),
           onTap: () => Navigator.pop(sheet, attachmentImage),
         ),
         ListTile(
@@ -272,6 +275,7 @@ Future<int?> chooseShare(BuildContext context, {bool location = true}) => showMo
           subtitle: const Text('A question with up to 10 answers'),
           onTap: () => Navigator.pop(sheet, sharePoll),
         ),
+        const SizedBox(height: Space.s),
       ],
     ),
   ),

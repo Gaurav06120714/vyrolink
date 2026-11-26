@@ -107,12 +107,30 @@ def foreground(px):
     return img.resize((px, px), Image.LANCZOS)
 
 
+def tile(px):
+    """The icon as a rounded tile (launch screens): transparent outside the corners."""
+    ss = 4
+    img = icon(px * ss).convert("RGBA")
+    mask = Image.new("L", img.size, 0)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, img.size[0] - 1, img.size[1] - 1], radius=img.size[0] * 0.225, fill=255)
+    img.putalpha(mask)
+    return img.resize((px, px), Image.LANCZOS)
+
+
 def install(app):
     """Writes every launcher, iOS and web icon of the app from this geometry."""
     res = app / "android/app/src/main/res"
     for dpi, legacy, fg in [("mdpi", 48, 108), ("hdpi", 72, 162), ("xhdpi", 96, 216), ("xxhdpi", 144, 324), ("xxxhdpi", 192, 432)]:
         icon(legacy).save(res / f"mipmap-{dpi}/ic_launcher.png")
         foreground(fg).save(res / f"mipmap-{dpi}/ic_launcher_foreground.png")
+    # Launch screens: a 96 dp / 120 pt tile centred on the app background.
+    for dpi, scale in [("mdpi", 1), ("hdpi", 1.5), ("xhdpi", 2), ("xxhdpi", 3), ("xxxhdpi", 4)]:
+        d = res / f"drawable-{dpi}"
+        d.mkdir(exist_ok=True)
+        tile(round(96 * scale)).save(d / "launch_tile.png")
+    launch = app / "ios/Runner/Assets.xcassets/LaunchImage.imageset"
+    for name, px in [("LaunchImage.png", 120), ("LaunchImage@2x.png", 240), ("LaunchImage@3x.png", 360)]:
+        tile(px).save(launch / name)
     ios = app / "ios/Runner/Assets.xcassets/AppIcon.appiconset"
     for f in ios.glob("Icon-App-*.png"):
         size, scale = f.stem.removeprefix("Icon-App-").split("@")

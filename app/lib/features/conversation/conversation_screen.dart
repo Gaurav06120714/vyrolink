@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:vl_host/vl_host.dart';
@@ -708,8 +709,11 @@ class _FirstNotice extends StatelessWidget {
             Icon(Icons.lock_outline_rounded, color: c.text2, size: 20),
             const SizedBox(height: Space.s),
             Text(
-              'Messages are end-to-end encrypted and travel phone to phone, so they can take a while. '
-              'You will see Delivered only when $name\'s phone confirms it.',
+              kIsWeb
+                  ? 'Messages are end-to-end encrypted here and pass through the VYRO LINK mailbox, which cannot '
+                        'read them. You will see Delivered only when $name\'s device confirms it.'
+                  : 'Messages are end-to-end encrypted and travel phone to phone, so they can take a while. '
+                        'You will see Delivered only when $name\'s phone confirms it.',
               style: t.bodySmall,
               textAlign: TextAlign.center,
             ),

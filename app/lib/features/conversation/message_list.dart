@@ -271,6 +271,8 @@ class Bubble extends StatelessWidget {
                 ),
               GestureDetector(
                 onLongPress: onLongPress,
+                // Right-click with a mouse (web chat, desktop) opens the same actions.
+                onSecondaryTap: onLongPress,
                 child: Container(
                   padding: const EdgeInsets.fromLTRB(Space.m, Space.s, Space.m, 6),
                   decoration: BoxDecoration(

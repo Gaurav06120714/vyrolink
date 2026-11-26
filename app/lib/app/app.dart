@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../design/theme.dart';
 import '../design/tokens.dart';
+import '../design/widgets/brand_mark.dart';
 import '../design/widgets/states.dart';
 import '../features/home/home_shell.dart';
 import '../features/onboarding/onboarding_flow.dart';
@@ -89,13 +90,12 @@ class _RootGateState extends State<RootGate> {
 
   @override
   Widget build(BuildContext context) {
-    final c = VlColors.of(context);
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: Theme.of(context).brightness == Brightness.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
       child: AnimatedSwitcher(
         duration: Motion.reduced(context) ? Duration.zero : Motion.nav,
         child: switch (_phase) {
-          _Phase.starting => ColoredBox(key: const ValueKey('s'), color: c.bg, child: const SizedBox.expand()),
+          _Phase.starting => const StartScreen(key: ValueKey('s')),
           _Phase.failed => _StartFailure(failure: _failure!, onRetry: _start),
           _Phase.onboarding => OnboardingFlow(key: const ValueKey('o'), onDone: _start),
           _Phase.ready => const AppLockGate(key: ValueKey('h'), child: HomeShell()),

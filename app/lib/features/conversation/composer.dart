@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -71,6 +72,11 @@ class _ComposerState extends State<Composer> {
 
   void _changed() => setState(() {});
 
+  static bool get _hardwareKeyboard => switch (defaultTargetPlatform) {
+    TargetPlatform.macOS || TargetPlatform.windows || TargetPlatform.linux => true,
+    _ => false,
+  };
+
   Future<void> _send() async {
     final text = widget.controller.text.trim();
     if (text.isEmpty || _sending) return;
@@ -134,35 +140,50 @@ class _ComposerState extends State<Composer> {
                 children: [
                   if (widget.onAttach != null)
                     IconButton(
-                      tooltip: 'Attach photo or file',
+                      tooltip: 'Attach or share',
                       onPressed: widget.onAttach,
                       icon: const Icon(Icons.add_circle_outline_rounded),
                     ),
                   Expanded(
-                    child: TextField(
-                      controller: widget.controller,
-                      focusNode: widget.focusNode,
-                      minLines: 1,
-                      maxLines: 6,
-                      keyboardType: TextInputType.multiline,
-                      textCapitalization: TextCapitalization.sentences,
-                      style: t.bodyLarge,
-                      decoration: InputDecoration(
-                        hintText: widget.hint,
-                        isDense: true,
-                        fillColor: c.bg,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: 11),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(22),
-                          borderSide: BorderSide.none,
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(22),
-                          borderSide: BorderSide(color: c.divider),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(22),
-                          borderSide: BorderSide(color: over ? c.err : c.accent, width: 1.5),
+                    // With a hardware keyboard (Mac, Windows, Linux, also in a
+                    // browser) Enter sends and Shift+Enter starts a new line,
+                    // as in other desktop chat apps. Phones keep Enter as a new line.
+                    child: Focus(
+                      canRequestFocus: false,
+                      skipTraversal: true,
+                      onKeyEvent: (_, e) {
+                        if (!_hardwareKeyboard || e is! KeyDownEvent || e.logicalKey != LogicalKeyboardKey.enter) {
+                          return KeyEventResult.ignored;
+                        }
+                        if (HardwareKeyboard.instance.isShiftPressed) return KeyEventResult.ignored;
+                        if (canSend) _send();
+                        return KeyEventResult.handled;
+                      },
+                      child: TextField(
+                        controller: widget.controller,
+                        focusNode: widget.focusNode,
+                        minLines: 1,
+                        maxLines: 6,
+                        keyboardType: TextInputType.multiline,
+                        textCapitalization: TextCapitalization.sentences,
+                        style: t.bodyLarge,
+                        decoration: InputDecoration(
+                          hintText: widget.hint,
+                          isDense: true,
+                          fillColor: c.bg,
+                          contentPadding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: 11),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(22),
+                            borderSide: BorderSide.none,
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(22),
+                            borderSide: BorderSide(color: c.divider),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(22),
+                            borderSide: BorderSide(color: over ? c.err : c.accent, width: 1.5),
+                          ),
                         ),
                       ),
                     ),

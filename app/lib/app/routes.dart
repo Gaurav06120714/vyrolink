@@ -8,6 +8,7 @@ import '../features/conversation/conversation_screen.dart';
 import '../features/conversation/delivery_details_screen.dart';
 import '../features/groups/group_screen.dart';
 import '../features/groups/new_group_screen.dart';
+import '../features/network/network_screen.dart';
 import '../features/network/queue_screen.dart';
 import '../features/pairing/pairing_screen.dart';
 import '../features/search/search_screen.dart';
@@ -46,6 +47,8 @@ abstract final class Routes {
       _push(context, '/search', SearchScreen(contactId: contactId));
 
   static Future<void> queue(BuildContext context) => _push(context, '/queue', const QueueScreen());
+
+  static Future<void> network(BuildContext context) => _push(context, '/network', const NetworkScreen());
 
   static Future<void> about(BuildContext context) => _push(context, '/about', const AboutScreen());
 

@@ -1,15 +1,17 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:vl_host/vl_host.dart';
 
 import '../../app/failure.dart';
 import '../../app/google_account.dart';
 import '../../app/routes.dart';
 import '../../app/services.dart';
+import '../../app/version.dart';
 import '../../design/tokens.dart';
 import '../../design/widgets/avatar.dart';
+import '../../design/widgets/brand_mark.dart';
 import '../../design/widgets/states.dart';
-import '../home/home_shell.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -109,6 +111,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  static const _policyUrl = 'vyrolink.netlify.app/#privacy';
+  static const _helpEmail = 'hello@vyrolink.me';
+
+  void _copy(String text, String done) {
+    Clipboard.setData(ClipboardData(text: text));
+    showMessage(context, done);
+  }
+
   String _permissionLabel(PermissionState? p) => switch (p) {
     PermissionState.granted => 'Allowed',
     PermissionState.denied => 'Off',
@@ -165,59 +175,69 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 rows: [
                   ListTile(
                     leading: const Icon(Icons.cell_tower_rounded),
-                    title: const Text('Bluetooth relay'),
-                    trailing: ValueListenableBuilder<NetworkStatus?>(
+                    title: Text(kIsWeb ? 'Network' : 'Network and relay'),
+                    subtitle: Text(kIsWeb ? 'The VYRO LINK mailbox' : 'Bluetooth relay, internet, storage'),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (!kIsWeb)
+                          ValueListenableBuilder<NetworkStatus?>(
+                            valueListenable: s.network,
+                            builder: (_, n, _) => Text(
+                              (n?.relayEnabled ?? false) ? 'On' : 'Off',
+                              style: t.bodyMedium!.copyWith(color: c.text2),
+                            ),
+                          ),
+                        const Icon(Icons.chevron_right_rounded),
+                      ],
+                    ),
+                    onTap: () => Routes.network(context),
+                  ),
+                  if (!kIsWeb)
+                    ListTile(
+                      leading: const Icon(Icons.notifications_none_rounded),
+                      title: const Text('Notifications'),
+                      subtitle: const Text('Only "You have a new message". No names, no text.'),
+                      onTap: _notifications,
+                    ),
+                ],
+              ),
+              if (!kIsWeb) const SectionHeader('Permissions'),
+              if (!kIsWeb)
+                Section(
+                  rows: [
+                    ValueListenableBuilder<NetworkStatus?>(
                       valueListenable: s.network,
-                      builder: (_, n, _) => Text(
-                        (n?.relayEnabled ?? false) ? 'On' : 'Off',
-                        style: t.bodyMedium!.copyWith(color: c.text2),
+                      builder: (_, n, _) => ListTile(
+                        leading: const Icon(Icons.bluetooth_rounded),
+                        title: const Text('Bluetooth'),
+                        subtitle: const Text('Passes encrypted messages to nearby phones'),
+                        trailing: Text(switch (n?.radio) {
+                          RadioState.poweredOn => 'Allowed',
+                          RadioState.unauthorized => 'Off',
+                          RadioState.poweredOff => 'Bluetooth off',
+                          RadioState.unsupported => 'Unavailable',
+                          _ => 'Not asked yet',
+                        }, style: t.bodyMedium!.copyWith(color: c.text2)),
                       ),
                     ),
-                    onTap: () => HomeShell.showTab(context, 2),
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.notifications_none_rounded),
-                    title: const Text('Notifications'),
-                    subtitle: const Text('Only "You have a new message". No names, no text.'),
-                    onTap: _notifications,
-                  ),
-                ],
-              ),
-              const SectionHeader('Permissions'),
-              Section(
-                rows: [
-                  ValueListenableBuilder<NetworkStatus?>(
-                    valueListenable: s.network,
-                    builder: (_, n, _) => ListTile(
-                      leading: const Icon(Icons.bluetooth_rounded),
-                      title: const Text('Bluetooth'),
-                      subtitle: const Text('Passes encrypted messages to nearby phones'),
-                      trailing: Text(switch (n?.radio) {
-                        RadioState.poweredOn => 'Allowed',
-                        RadioState.unauthorized => 'Off',
-                        RadioState.poweredOff => 'Bluetooth off',
-                        RadioState.unsupported => 'Unavailable',
-                        _ => 'Not asked yet',
-                      }, style: t.bodyMedium!.copyWith(color: c.text2)),
+                    ListTile(
+                      leading: const Icon(Icons.photo_camera_outlined),
+                      title: const Text('Camera'),
+                      subtitle: const Text('Only to scan codes when adding a contact'),
+                      trailing: Text(_permissionLabel(_camera), style: t.bodyMedium!.copyWith(color: c.text2)),
                     ),
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.photo_camera_outlined),
-                    title: const Text('Camera'),
-                    subtitle: const Text('Only to scan codes when adding a contact'),
-                    trailing: Text(_permissionLabel(_camera), style: t.bodyMedium!.copyWith(color: c.text2)),
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.open_in_new_rounded),
-                    title: const Text('Open system settings'),
-                    onTap: () => s.call((api) => api.openAppSettings()),
-                  ),
-                ],
-                footer:
-                    'VYRO LINK never asks for your contacts, microphone or photo library. It asks for location only '
-                    'when you tap Share location, and sends it once, encrypted. The photo picker hands over only the '
-                    'photo you choose.',
-              ),
+                    ListTile(
+                      leading: const Icon(Icons.open_in_new_rounded),
+                      title: const Text('Open system settings'),
+                      onTap: () => s.call((api) => api.openAppSettings()),
+                    ),
+                  ],
+                  footer:
+                      'VYRO LINK never asks for your contacts, microphone or photo library. It asks for location only '
+                      'when you tap Share location, and sends it once, encrypted. The photo picker hands over only the '
+                      'photo you choose.',
+                ),
               const SectionHeader('Privacy and security'),
               Section(
                 rows: [
@@ -227,19 +247,60 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: () => Routes.about(context),
                   ),
-                  ListTile(
-                    leading: const Icon(Icons.lock_outline_rounded),
-                    title: const Text('Privacy'),
-                    subtitle: const Text('App lock, screenshots, notifications'),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: () => Routes.privacy(context),
-                  ),
+                  // App lock and screenshot blocking are phone features.
+                  if (!kIsWeb)
+                    ListTile(
+                      leading: const Icon(Icons.lock_outline_rounded),
+                      title: const Text('Privacy'),
+                      subtitle: const Text('App lock, screenshots, notifications'),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => Routes.privacy(context),
+                    ),
                   ListTile(
                     leading: Icon(Icons.local_fire_department_outlined, color: c.err),
                     title: Text('Panic wipe', style: TextStyle(color: c.err)),
-                    subtitle: const Text('Destroy keys and erase everything on this phone'),
+                    subtitle: Text(
+                      kIsWeb
+                          ? 'Destroy keys and erase everything in this browser'
+                          : 'Destroy keys and erase everything on this phone',
+                    ),
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: () => Routes.panicWipe(context),
+                  ),
+                ],
+              ),
+              const SectionHeader('About'),
+              Section(
+                rows: [
+                  const ListTile(
+                    leading: Icon(Icons.info_outline_rounded),
+                    title: Text('Version'),
+                    trailing: Text(appVersion),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.policy_outlined),
+                    title: const Text('Privacy policy'),
+                    subtitle: const Text(_policyUrl),
+                    trailing: const Icon(Icons.copy_rounded, size: 20),
+                    onTap: () => _copy(_policyUrl, 'Link copied'),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.mail_outline_rounded),
+                    title: const Text('Help and feedback'),
+                    subtitle: const Text(_helpEmail),
+                    trailing: const Icon(Icons.copy_rounded, size: 20),
+                    onTap: () => _copy(_helpEmail, 'Email address copied'),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.article_outlined),
+                    title: const Text('Open-source licences'),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => showLicensePage(
+                      context: context,
+                      applicationName: 'VYRO LINK',
+                      applicationVersion: appVersion,
+                      applicationIcon: const Padding(padding: EdgeInsets.all(Space.l), child: BrandTile(size: 64)),
+                    ),
                   ),
                 ],
               ),

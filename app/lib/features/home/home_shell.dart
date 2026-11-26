@@ -8,10 +8,11 @@ import '../../app/services.dart';
 import '../../design/tokens.dart';
 import '../chats/chats_screen.dart';
 import '../contacts/contacts_screen.dart';
-import '../network/network_screen.dart';
+import '../../app/routes.dart';
 import '../settings/settings_screen.dart';
 
-/// Four top-level destinations (Doc 16 §6): bottom bar on phones, rail from 840 dp.
+/// Three top-level destinations: bottom bar on phones, rail from 840 dp. The
+/// network screen opens from the Chats header chip and from Settings.
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
 
@@ -29,7 +30,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   static const _destinations = [
     (Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded, 'Chats'),
     (Icons.people_outline_rounded, Icons.people_rounded, 'Contacts'),
-    (Icons.cell_tower_rounded, Icons.cell_tower_rounded, 'Network'),
     (Icons.settings_outlined, Icons.settings_rounded, 'Settings'),
   ];
 
@@ -71,10 +71,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= 840;
-    final body = IndexedStack(
-      index: _index,
-      children: const [ChatsScreen(), ContactsScreen(), NetworkScreen(), SettingsScreen()],
-    );
+    final body = IndexedStack(index: _index, children: const [ChatsScreen(), ContactsScreen(), SettingsScreen()]);
     if (wide) {
       return Scaffold(
         body: Row(
@@ -129,7 +126,7 @@ class NetworkChip extends StatelessWidget {
           label: 'Network: $label',
           child: InkWell(
             borderRadius: BorderRadius.circular(Radii.chip),
-            onTap: () => HomeShell.showTab(context, 2),
+            onTap: () => Routes.network(context),
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 48),
               child: Padding(

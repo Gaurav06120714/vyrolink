@@ -55,7 +55,12 @@ class ContactsScreen extends StatelessWidget {
                       return ListTile(
                         contentPadding: EdgeInsets.symmetric(horizontal: Space.gutter(context), vertical: Space.xs),
                         leading: Avatar(name: c.displayName, seed: c.contactId, size: 44),
-                        title: Text(c.displayName, maxLines: 2, overflow: TextOverflow.ellipsis),
+                        title: Text(
+                          c.displayName,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
                         subtitle: Text(status),
                         trailing: VerifiedBadge(verified: c.verified, size: 20),
                         onTap: () => Routes.contact(context, c.contactId),

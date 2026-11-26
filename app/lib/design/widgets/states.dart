@@ -109,19 +109,32 @@ class InfoBanner extends StatelessWidget {
   }
 }
 
+/// Settings-style content stays this wide on large screens, centred.
+const readableWidth = 720.0;
+
+Widget _readable(Widget child) => Align(
+  alignment: Alignment.topCenter,
+  child: ConstrainedBox(
+    constraints: const BoxConstraints(maxWidth: readableWidth),
+    child: child,
+  ),
+);
+
 /// Uppercase caption above a group of rows.
 class SectionHeader extends StatelessWidget {
   const SectionHeader(this.title, {super.key});
   final String title;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(Space.xl, Space.xl, Space.xl, Space.s),
-    child: Semantics(
-      header: true,
-      child: Text(
-        title.toUpperCase(),
-        style: Theme.of(context).textTheme.labelSmall!.copyWith(color: VlColors.of(context).text2),
+  Widget build(BuildContext context) => _readable(
+    Padding(
+      padding: const EdgeInsets.fromLTRB(Space.xl, Space.xl, Space.xl, Space.s),
+      child: Semantics(
+        header: true,
+        child: Text(
+          title.toUpperCase(),
+          style: Theme.of(context).textTheme.labelSmall!.copyWith(color: VlColors.of(context).text2),
+        ),
       ),
     ),
   );
@@ -142,23 +155,25 @@ class Section extends StatelessWidget {
       if (i > 0) items.add(const Divider(indent: Space.l));
       items.add(rows[i]);
     }
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: Space.l),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Material(
-            color: c.surface,
-            clipBehavior: Clip.antiAlias,
-            borderRadius: BorderRadius.circular(Radii.card),
-            child: Column(children: items),
-          ),
-          if (footer != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(Space.s, Space.s, Space.s, 0),
-              child: Text(footer!, style: Theme.of(context).textTheme.bodySmall),
+    return _readable(
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: Space.l),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Material(
+              color: c.surface,
+              clipBehavior: Clip.antiAlias,
+              borderRadius: BorderRadius.circular(Radii.card),
+              child: Column(children: items),
             ),
-        ],
+            if (footer != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(Space.s, Space.s, Space.s, 0),
+                child: Text(footer!, style: Theme.of(context).textTheme.bodySmall),
+              ),
+          ],
+        ),
       ),
     );
   }

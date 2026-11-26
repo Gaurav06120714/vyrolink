@@ -237,8 +237,9 @@ void main() {
     await shot(t, '11-delivery-details');
     await popToRoot(t);
 
-    // Network tab.
-    await tapText(t, 'Network');
+    // Network screen (in Settings since the three-tab layout).
+    await tapText(t, 'Settings');
+    await tapText(t, 'Network and relay');
     await shot(t, '12-network');
 
     // Relay settings, My ID and Privacy.
@@ -246,7 +247,6 @@ void main() {
     await waitFor(t, find.text('Relay settings'));
     await shot(t, '13a-relay-settings');
     await popToRoot(t);
-    await tapText(t, 'Settings');
     await tapText(t, 'My ID');
     await waitFor(t, find.text('Copy ID'));
     expect(find.textContaining(RegExp(r'^([0-9A-Z]{4} ){7}[0-9A-Z]{4}$')), findsOneWidget);
@@ -420,8 +420,9 @@ void main() {
     await shot(t, '30-group');
     await popToRoot(t);
 
-    // Pending queue on the network tab.
-    await tapText(t, 'Network');
+    // Pending queue on the network screen.
+    await tapText(t, 'Settings');
+    await tapText(t, 'Network and relay');
     await tapText(t, 'Waiting to be delivered');
     await t.pump(const Duration(seconds: 1));
     await shot(t, '31-queue');
