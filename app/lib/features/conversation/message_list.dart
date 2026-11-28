@@ -1,6 +1,5 @@
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/semantics.dart';
 import 'package:vl_host/vl_host.dart';
 
@@ -94,6 +93,8 @@ class MessageList extends StatelessWidget {
     required this.items,
     required this.reactionSet,
     required this.onLongPress,
+    this.onReply,
+    this.onQuickReact,
     this.controller,
     this.onNearTop,
     this.header,
@@ -103,6 +104,12 @@ class MessageList extends StatelessWidget {
   final List<BubbleData> items;
   final List<String> reactionSet;
   final void Function(BubbleData) onLongPress;
+
+  /// Swipe a message sideways to reply to it.
+  final void Function(BubbleData)? onReply;
+
+  /// Double-tap a message to react with the first reaction (again to remove it).
+  final void Function(BubbleData)? onQuickReact;
   final ScrollController? controller;
   final VoidCallback? onNearTop;
 
@@ -147,6 +154,8 @@ class MessageList extends StatelessWidget {
                   showStatus: m.key == newestOutgoing,
                   reactionSet: reactionSet,
                   onLongPress: () => onLongPress(m),
+                  onReply: onReply == null || m.deleted ? null : () => onReply!(m),
+                  onQuickReact: onQuickReact == null || m.deleted ? null : () => onQuickReact!(m),
                 ),
               ),
             ],
@@ -198,6 +207,8 @@ class Bubble extends StatelessWidget {
     required this.showStatus,
     required this.reactionSet,
     required this.onLongPress,
+    this.onReply,
+    this.onQuickReact,
   });
 
   final BubbleData data;
@@ -205,6 +216,7 @@ class Bubble extends StatelessWidget {
   final bool hasQuote, tail, showAuthor, showStatus;
   final List<String> reactionSet;
   final VoidCallback onLongPress;
+  final VoidCallback? onReply, onQuickReact;
 
   @override
   Widget build(BuildContext context) {
@@ -256,118 +268,197 @@ class Bubble extends StatelessWidget {
       label: semantics,
       excludeSemantics: !interactive,
       onLongPressHint: 'Message actions',
-      customSemanticsActions: {const CustomSemanticsAction(label: 'Message actions'): onLongPress},
-      child: Align(
-        alignment: out ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: maxWidth),
-          child: Column(
-            crossAxisAlignment: out ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-            children: [
-              if (showAuthor)
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(start: Space.m, bottom: 2),
-                  child: Text(data.author!, style: t.labelMedium!.copyWith(color: c.accent)),
-                ),
-              _HoverActions(
-                outgoing: out,
-                onActions: onLongPress,
-                child: GestureDetector(
-                  onLongPress: onLongPress,
-                  // Right-click with a mouse (web chat, desktop) opens the same actions.
-                  onSecondaryTap: onLongPress,
-                  child: Container(
-                    padding: const EdgeInsets.fromLTRB(Space.m, Space.s, Space.m, 6),
-                    decoration: BoxDecoration(
-                      color: bg,
-                      borderRadius: radius,
-                      border: data.deleted ? Border.all(color: c.divider) : null,
+      customSemanticsActions: {
+        const CustomSemanticsAction(label: 'Message actions'): onLongPress,
+        const CustomSemanticsAction(label: 'Reply'): ?onReply,
+      },
+      child: _SwipeToReply(
+        onReply: onReply,
+        child: Align(
+          alignment: out ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: maxWidth),
+            child: Column(
+              crossAxisAlignment: out ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+              children: [
+                if (showAuthor)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(start: Space.m, bottom: 2),
+                    child: Text(data.author!, style: t.labelMedium!.copyWith(color: c.accent)),
+                  ),
+                _HoverActions(
+                  outgoing: out,
+                  onActions: onLongPress,
+                  child: GestureDetector(
+                    // Not on cards with their own buttons: a double-tap
+                    // recogniser would delay their taps.
+                    onDoubleTap: interactive ? null : onQuickReact,
+                    onLongPress: onLongPress,
+                    // Right-click with a mouse (web chat, desktop) opens the same actions.
+                    onSecondaryTap: onLongPress,
+                    child: Container(
+                      padding: const EdgeInsets.fromLTRB(Space.m, Space.s, Space.m, 6),
+                      decoration: BoxDecoration(
+                        color: bg,
+                        borderRadius: radius,
+                        border: data.deleted ? Border.all(color: c.divider) : null,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (data.forwarded && !data.deleted)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 2),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.shortcut_rounded, size: 14, color: meta),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    'Forwarded',
+                                    style: t.labelSmall!.copyWith(color: meta, fontStyle: FontStyle.italic),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          if (hasQuote && !data.deleted) _Quote(quoted: quoted, onBubble: out),
+                          if (att != null) AttachmentView(messageId: data.id, info: att, onBubble: out),
+                          if (data.location != null && !data.deleted)
+                            LocationCard(info: data.location!, onBubble: out, label: data.author ?? 'Shared location')
+                          else if (data.poll != null && !data.deleted)
+                            PollCard(pollId: data.id, poll: data.poll!, onBubble: out)
+                          else if (data.intro != null && !data.deleted)
+                            IntroCard(body: body, intro: data.intro!, onBubble: out)
+                          else if (body.isNotEmpty || att == null)
+                            Text(
+                              body,
+                              style: t.bodyLarge!.copyWith(
+                                color: fg,
+                                fontStyle: data.deleted ? FontStyle.italic : null,
+                              ),
+                            ),
+                          const SizedBox(height: 2),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (data.pinned) ...[
+                                Icon(Icons.push_pin_rounded, size: 12, color: meta),
+                                const SizedBox(width: 3),
+                              ],
+                              if (data.starred) ...[
+                                Icon(Icons.star_rounded, size: 12, color: meta),
+                                const SizedBox(width: 3),
+                              ],
+                              if (data.disappearsAtSecs != null) ...[
+                                Icon(Icons.timer_outlined, size: 12, color: meta),
+                                const SizedBox(width: 3),
+                              ],
+                              if (data.edited && !data.deleted)
+                                Text('Edited · ', style: t.bodySmall!.copyWith(color: meta, fontSize: 12)),
+                              Text(time, style: t.bodySmall!.copyWith(color: meta, fontSize: 12)),
+                              if (data.state != null && !data.deleted) ...[
+                                const SizedBox(width: 4),
+                                DeliveryGlyph(state: data.state!, size: 14, color: meta),
+                              ],
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                  ),
+                ),
+                if (data.reactions.isNotEmpty && !data.deleted) _Reactions(reactions: data.reactions, set: reactionSet),
+                if (showStatus && out && (info != null || data.status != null))
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4, right: 4, left: 4),
+                    child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        if (data.forwarded && !data.deleted)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 2),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.shortcut_rounded, size: 14, color: meta),
-                                const SizedBox(width: 4),
-                                Text(
-                                  'Forwarded',
-                                  style: t.labelSmall!.copyWith(color: meta, fontStyle: FontStyle.italic),
-                                ),
-                              ],
-                            ),
+                        if (data.state != null) ...[
+                          DeliveryGlyph(state: data.state!, size: 13),
+                          const SizedBox(width: 4),
+                        ],
+                        Flexible(
+                          child: Text(
+                            data.status ?? info!.label,
+                            style: t.bodySmall!.copyWith(color: info?.tone(c) ?? c.text2),
                           ),
-                        if (hasQuote && !data.deleted) _Quote(quoted: quoted, onBubble: out),
-                        if (att != null) AttachmentView(messageId: data.id, info: att, onBubble: out),
-                        if (data.location != null && !data.deleted)
-                          LocationCard(info: data.location!, onBubble: out, label: data.author ?? 'Shared location')
-                        else if (data.poll != null && !data.deleted)
-                          PollCard(pollId: data.id, poll: data.poll!, onBubble: out)
-                        else if (data.intro != null && !data.deleted)
-                          IntroCard(body: body, intro: data.intro!, onBubble: out)
-                        else if (body.isNotEmpty || att == null)
-                          Text(
-                            body,
-                            style: t.bodyLarge!.copyWith(color: fg, fontStyle: data.deleted ? FontStyle.italic : null),
-                          ),
-                        const SizedBox(height: 2),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (data.pinned) ...[
-                              Icon(Icons.push_pin_rounded, size: 12, color: meta),
-                              const SizedBox(width: 3),
-                            ],
-                            if (data.starred) ...[
-                              Icon(Icons.star_rounded, size: 12, color: meta),
-                              const SizedBox(width: 3),
-                            ],
-                            if (data.disappearsAtSecs != null) ...[
-                              Icon(Icons.timer_outlined, size: 12, color: meta),
-                              const SizedBox(width: 3),
-                            ],
-                            if (data.edited && !data.deleted)
-                              Text('Edited · ', style: t.bodySmall!.copyWith(color: meta, fontSize: 12)),
-                            Text(time, style: t.bodySmall!.copyWith(color: meta, fontSize: 12)),
-                            if (data.state != null && !data.deleted) ...[
-                              const SizedBox(width: 4),
-                              DeliveryGlyph(state: data.state!, size: 14, color: meta),
-                            ],
-                          ],
                         ),
                       ],
                     ),
                   ),
-                ),
-              ),
-              if (data.reactions.isNotEmpty && !data.deleted) _Reactions(reactions: data.reactions, set: reactionSet),
-              if (showStatus && out && (info != null || data.status != null))
-                Padding(
-                  padding: const EdgeInsets.only(top: 4, right: 4, left: 4),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (data.state != null) ...[
-                        DeliveryGlyph(state: data.state!, size: 13),
-                        const SizedBox(width: 4),
-                      ],
-                      Flexible(
-                        child: Text(
-                          data.status ?? info!.label,
-                          style: t.bodySmall!.copyWith(color: info?.tone(c) ?? c.text2),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Drag a message sideways (either way) to reply: it follows the finger up
+/// to [_max] and replies once pulled past [_trigger], with a light tap.
+class _SwipeToReply extends StatefulWidget {
+  const _SwipeToReply({required this.onReply, required this.child});
+
+  final VoidCallback? onReply;
+  final Widget child;
+
+  @override
+  State<_SwipeToReply> createState() => _SwipeToReplyState();
+}
+
+class _SwipeToReplyState extends State<_SwipeToReply> {
+  static const _max = 72.0, _trigger = 56.0;
+  double _dx = 0;
+  bool _armed = false;
+
+  void _update(DragUpdateDetails d) {
+    final dx = (_dx + d.delta.dx).clamp(-_max, _max);
+    final armed = dx.abs() >= _trigger;
+    if (armed && !_armed) HapticFeedback.selectionClick();
+    setState(() {
+      _dx = dx;
+      _armed = armed;
+    });
+  }
+
+  void _end([DragEndDetails? _]) {
+    if (_armed) widget.onReply?.call();
+    setState(() {
+      _dx = 0;
+      _armed = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.onReply == null) return widget.child;
+    final reduced = Motion.reduced(context);
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onHorizontalDragUpdate: _update,
+      onHorizontalDragEnd: _end,
+      onHorizontalDragCancel: _end,
+      child: Stack(
+        alignment: _dx >= 0 ? Alignment.centerLeft : Alignment.centerRight,
+        children: [
+          Opacity(
+            opacity: (_dx.abs() / _trigger).clamp(0, 1),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Space.s),
+              child: Icon(Icons.reply_rounded, color: VlColors.of(context).accent),
+            ),
+          ),
+          // Springs back when let go; follows the finger while dragging.
+          AnimatedContainer(
+            duration: _dx == 0 && !reduced ? const Duration(milliseconds: 180) : Duration.zero,
+            curve: Curves.easeOut,
+            transform: Matrix4.translationValues(_dx, 0, 0),
+            child: widget.child,
+          ),
+        ],
       ),
     );
   }

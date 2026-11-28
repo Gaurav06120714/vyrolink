@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:vl_host/vl_host.dart';
@@ -24,6 +25,15 @@ class AppServices implements VlEventsApi {
   final changes = ValueNotifier<int>(0);
   final network = ValueNotifier<NetworkStatus?>(null);
   final appLock = ValueNotifier<bool>(false);
+
+  /// Appearance chosen in Settings (follows the phone unless changed).
+  final themeMode = ValueNotifier<ThemeMode>(ThemeMode.system);
+
+  /// Chats pinned to the top of the list, by [idKey] of the contact or group.
+  final pinnedChats = ValueNotifier<Set<String>>(const {});
+
+  /// Chats moved out of the main list (still receive messages).
+  final archivedChats = ValueNotifier<Set<String>>(const {});
 
   /// Contact [idKey] → unix seconds last seen in Bluetooth range (ADR-029).
   /// Refreshed with the network status; the hosts keep it in memory only.
@@ -109,12 +119,47 @@ class AppServices implements VlEventsApi {
     on ? internet.start() : internet.stop();
   }
 
+  /// Reads the stored appearance and pinned chats (after an identity exists).
+  Future<void> loadPreferences() async {
+    final theme = await call((api) => api.setting(themeKey));
+    themeMode.value = ThemeMode.values.where((m) => m.name == theme).firstOrNull ?? ThemeMode.system;
+    pinnedChats.value = await _keys(pinnedChatsKey);
+    archivedChats.value = await _keys(archivedChatsKey);
+  }
+
+  Future<Set<String>> _keys(String setting) async => {
+    ...(await call((api) => api.setting(setting)) ?? '').split(',').where((k) => k.isNotEmpty),
+  };
+
+  Future<void> setThemeMode(ThemeMode m) async {
+    themeMode.value = m;
+    await call((api) => api.setSetting(themeKey, m == ThemeMode.system ? null : m.name));
+  }
+
+  Future<void> togglePinned(String key) => _toggle(pinnedChats, pinnedChatsKey, key);
+
+  /// Archiving a chat also unpins it.
+  Future<void> toggleArchived(String key) async {
+    if (pinnedChats.value.contains(key)) await togglePinned(key);
+    await _toggle(archivedChats, archivedChatsKey, key);
+  }
+
+  Future<void> _toggle(ValueNotifier<Set<String>> set, String setting, String key) async {
+    final next = {...set.value};
+    if (!next.remove(key)) next.add(key);
+    set.value = next;
+    await call((api) => api.setSetting(setting, next.isEmpty ? null : next.join(',')));
+  }
+
   /// A contact counts as nearby for this long after the last link that showed them.
   static const nearbyWindowSecs = 10 * 60;
 
   static const profileNameKey = 'profile.name';
   static const appLockKey = 'privacy.app_lock';
   static const screenCaptureKey = 'privacy.block_screenshots';
+  static const themeKey = 'ui.theme';
+  static const pinnedChatsKey = 'chats.pinned';
+  static const archivedChatsKey = 'chats.archived';
 }
 
 class AppScope extends InheritedWidget {

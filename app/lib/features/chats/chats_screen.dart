@@ -48,6 +48,74 @@ class ChatsScreen extends StatefulWidget {
 /// (Doc 16 §11); on phones a chat opens as its own page.
 class _ChatsScreenState extends State<ChatsScreen> {
   ChatEntry? _selected;
+  bool _unreadOnly = false;
+  bool _showArchived = false;
+
+  /// Long-press or right-click a chat: pin it to the top, or unpin it.
+  Future<void> _chatActions(ChatEntry e) async {
+    final s = context.services;
+    final key = _keyOf(e);
+    final pinned = s.pinnedChats.value.contains(key);
+    final archived = s.archivedChats.value.contains(key);
+    final unread = e.direct?.unread ?? 0;
+    final choice = await showModalBottomSheet<_ChatAction>(
+      context: context,
+      useSafeArea: true,
+      builder: (sheet) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (!archived)
+              ListTile(
+                leading: Icon(pinned ? Icons.push_pin_outlined : Icons.push_pin_rounded),
+                title: Text(pinned ? 'Unpin' : 'Pin to top'),
+                onTap: () => Navigator.pop(sheet, _ChatAction.pin),
+              ),
+            if (unread > 0)
+              ListTile(
+                leading: const Icon(Icons.mark_chat_read_outlined),
+                title: const Text('Mark as read'),
+                onTap: () => Navigator.pop(sheet, _ChatAction.read),
+              ),
+            ListTile(
+              leading: Icon(archived ? Icons.unarchive_outlined : Icons.archive_outlined),
+              title: Text(archived ? 'Unarchive' : 'Archive'),
+              onTap: () => Navigator.pop(sheet, _ChatAction.archive),
+            ),
+          ],
+        ),
+      ),
+    );
+    switch (choice) {
+      case _ChatAction.pin:
+        await s.togglePinned(key);
+      case _ChatAction.read:
+        await s.mutate((api) => api.markRead(e.direct!.contact.contactId));
+      case _ChatAction.archive:
+        await s.toggleArchived(key);
+        if (mounted) showMessage(context, archived ? 'Moved back to chats' : 'Archived');
+      case null:
+    }
+  }
+
+  Widget _filters(BuildContext context) => Padding(
+    padding: EdgeInsets.fromLTRB(Space.gutter(context), 0, Space.gutter(context), Space.s),
+    child: Wrap(
+      spacing: Space.s,
+      children: [
+        ChoiceChip(
+          label: const Text('All'),
+          selected: !_unreadOnly,
+          onSelected: (_) => setState(() => _unreadOnly = false),
+        ),
+        ChoiceChip(
+          label: const Text('Unread'),
+          selected: _unreadOnly,
+          onSelected: (_) => setState(() => _unreadOnly = true),
+        ),
+      ],
+    ),
+  );
 
   void _open(ChatEntry e) {
     final wide = MediaQuery.sizeOf(context).width >= 840;
@@ -135,17 +203,67 @@ class _ChatsScreenState extends State<ChatsScreen> {
                   ),
                 );
               }
-              return SliverList.builder(
-                itemCount: entries.length,
-                itemBuilder: (context, i) => _ChatRow(
-                  entry: entries[i],
-                  // Only the two-pane layout shows a selection; on phones a chat is its own page.
-                  selected:
-                      MediaQuery.sizeOf(context).width >= 840 &&
-                      _selected != null &&
-                      _keyOf(_selected!) == _keyOf(entries[i]),
-                  onTap: () => _open(entries[i]),
-                ),
+              final s = context.services;
+              return ListenableBuilder(
+                listenable: Listenable.merge([s.pinnedChats, s.archivedChats]),
+                builder: (context, _) {
+                  final pinned = s.pinnedChats.value;
+                  final archived = s.archivedChats.value;
+                  final inArchive = entries.where((e) => archived.contains(_keyOf(e))).toList();
+                  // The archive view closes itself once it is empty.
+                  final showArchived = _showArchived && inArchive.isNotEmpty;
+                  final base = showArchived ? inArchive : entries.where((e) => !archived.contains(_keyOf(e)));
+                  // Pinned chats first, each part still newest first.
+                  final shown = [
+                    ...base.where((e) => pinned.contains(_keyOf(e))),
+                    ...base.where((e) => !pinned.contains(_keyOf(e))),
+                  ].where((e) => !_unreadOnly || (e.direct?.unread ?? 0) > 0).toList();
+                  return SliverMainAxisGroup(
+                    slivers: [
+                      SliverToBoxAdapter(
+                        child: showArchived
+                            ? ListTile(
+                                leading: const Icon(Icons.arrow_back_rounded),
+                                title: Text('Archived (${inArchive.length})'),
+                                subtitle: const Text('Tap to go back to chats'),
+                                onTap: () => setState(() => _showArchived = false),
+                              )
+                            : _filters(context),
+                      ),
+                      if (shown.isEmpty)
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.all(Space.xl),
+                            child: Center(child: Text(_unreadOnly ? 'No unread chats' : 'All chats are archived')),
+                          ),
+                        ),
+                      SliverList.builder(
+                        itemCount: shown.length,
+                        itemBuilder: (context, i) => _ChatRow(
+                          entry: shown[i],
+                          pinned: pinned.contains(_keyOf(shown[i])),
+                          // Only the two-pane layout shows a selection; on phones a chat is its own page.
+                          selected:
+                              MediaQuery.sizeOf(context).width >= 840 &&
+                              _selected != null &&
+                              _keyOf(_selected!) == _keyOf(shown[i]),
+                          onTap: () => _open(shown[i]),
+                          onActions: () => _chatActions(shown[i]),
+                        ),
+                      ),
+                      if (!showArchived && inArchive.isNotEmpty)
+                        SliverToBoxAdapter(
+                          child: ListTile(
+                            contentPadding: EdgeInsets.symmetric(horizontal: Space.gutter(context)),
+                            leading: const Icon(Icons.archive_outlined),
+                            title: Text('Archived (${inArchive.length})'),
+                            trailing: const Icon(Icons.chevron_right_rounded),
+                            onTap: () => setState(() => _showArchived = true),
+                          ),
+                        ),
+                    ],
+                  );
+                },
               );
             },
           ),
@@ -156,13 +274,22 @@ class _ChatsScreenState extends State<ChatsScreen> {
   }
 }
 
+enum _ChatAction { pin, read, archive }
+
 String _keyOf(ChatEntry e) => idKey(e.direct?.contact.contactId ?? e.group!.groupId);
 
 class _ChatRow extends StatelessWidget {
-  const _ChatRow({required this.entry, required this.onTap, this.selected = false});
+  const _ChatRow({
+    required this.entry,
+    required this.onTap,
+    required this.onActions,
+    this.selected = false,
+    this.pinned = false,
+  });
   final ChatEntry entry;
   final VoidCallback onTap;
-  final bool selected;
+  final VoidCallback onActions;
+  final bool selected, pinned;
 
   @override
   Widget build(BuildContext context) {
@@ -213,6 +340,7 @@ class _ChatRow extends StatelessWidget {
 
     final label = [
       name,
+      if (pinned) 'pinned',
       if (d?.contact.blocked ?? false) 'blocked',
       if (near) 'nearby',
       if (unread > 0) '$unread unread',
@@ -226,8 +354,11 @@ class _ChatRow extends StatelessWidget {
       label: label,
       excludeSemantics: true,
       selected: selected,
+      onLongPressHint: 'Pin or unpin',
       child: InkWell(
         onTap: onTap,
+        onLongPress: onActions,
+        onSecondaryTap: onActions,
         child: Container(
           color: selected ? VlColors.of(context).accent.withValues(alpha: 0.08) : null,
           padding: EdgeInsets.symmetric(horizontal: Space.gutter(context), vertical: Space.m),
@@ -254,6 +385,10 @@ class _ChatRow extends StatelessWidget {
                         ],
                         if (near) ...[const SizedBox(width: Space.s), NearbyTag(contactId: d!.contact.contactId)],
                         const Spacer(),
+                        if (pinned) ...[
+                          Icon(Icons.push_pin_rounded, size: 14, color: c.text2),
+                          const SizedBox(width: Space.xs),
+                        ],
                         if (entry.lastAt != null)
                           Text(
                             shortStamp(context, entry.lastAt!),

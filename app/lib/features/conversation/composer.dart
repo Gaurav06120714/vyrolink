@@ -152,6 +152,11 @@ class _ComposerState extends State<Composer> {
                       canRequestFocus: false,
                       skipTraversal: true,
                       onKeyEvent: (_, e) {
+                        // Esc drops the reply or edit in progress.
+                        if (e is KeyDownEvent && e.logicalKey == LogicalKeyboardKey.escape && ctx != null) {
+                          widget.onCancelContext?.call();
+                          return KeyEventResult.handled;
+                        }
                         if (!_hardwareKeyboard || e is! KeyDownEvent || e.logicalKey != LogicalKeyboardKey.enter) {
                           return KeyEventResult.ignored;
                         }

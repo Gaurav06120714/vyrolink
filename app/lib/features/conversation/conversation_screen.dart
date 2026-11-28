@@ -268,6 +268,15 @@ class _ConversationScreenState extends State<ConversationScreen> with WidgetsBin
     }
   }
 
+  /// Double-tap: the first reaction, or remove it if it is already mine.
+  void _quickReact(BubbleData b) {
+    final m = _find(b);
+    if (m == null || _s.startup.reactions.isEmpty) return;
+    final mine = _reactions[b.key]?.where((r) => r.fromMe).firstOrNull?.reaction ?? 0;
+    HapticFeedback.lightImpact();
+    _run((api) => api.react(widget.contactId, m.messageId, mine == 1 ? 0 : 1));
+  }
+
   void _startReply(Message m) {
     setState(() {
       _editing = null;
@@ -382,6 +391,11 @@ class _ConversationScreenState extends State<ConversationScreen> with WidgetsBin
                         controller: _scroll,
                         reactionSet: _s.startup.reactions,
                         onLongPress: _actions,
+                        onReply: (b) {
+                          final m = _find(b);
+                          if (m != null) _startReply(m);
+                        },
+                        onQuickReact: _quickReact,
                         onNearTop: _loadMore,
                         header: _messages.length < _limit ? _FirstNotice(name: name) : null,
                       ),

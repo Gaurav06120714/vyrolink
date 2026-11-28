@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -63,7 +64,8 @@ class _PanicWipeScreenState extends State<PanicWipeScreen> {
   }
 
   String _failureText(VlFailure f) => switch (f.code) {
-    VlErrorCode.keyStore => 'The keys could not be deleted, so nothing was erased. Your data is unchanged. Try again, or restart the phone and try again.',
+    VlErrorCode.keyStore =>
+      'The keys could not be deleted, so nothing was erased. Your data is unchanged. Try again, or restart the ${kIsWeb ? 'browser' : 'phone'} and try again.',
     VlErrorCode.storage => 'The keys were destroyed, so the remaining files can no longer be decrypted, but some files could not be removed. Restart VYRO LINK; it will start fresh.',
     _ => 'The wipe did not finish: ${f.message}',
   };
@@ -80,10 +82,16 @@ class _PanicWipeScreenState extends State<PanicWipeScreen> {
           const SizedBox(height: Space.l),
           const Center(child: Emblem(icon: Icons.local_fire_department_outlined, size: 120)),
           const SizedBox(height: Space.xl),
-          Text('Erase VYRO LINK from this phone', style: t.headlineSmall, textAlign: TextAlign.center),
+          Text(
+            kIsWeb ? 'Erase VYRO LINK from this browser' : 'Erase VYRO LINK from this phone',
+            style: t.headlineSmall,
+            textAlign: TextAlign.center,
+          ),
           const SizedBox(height: Space.m),
           Text(
-            'The encryption keys are destroyed first, so the stored data can never be decrypted again, even if parts of it remain on the flash memory. Then the encrypted files are deleted.',
+            kIsWeb
+                ? 'Everything VYRO LINK keeps in this browser is deleted: your identity, keys, contacts and messages.'
+                : 'The encryption keys are destroyed first, so the stored data can never be decrypted again, even if parts of it remain on the flash memory. Then the encrypted files are deleted.',
             style: t.bodyMedium!.copyWith(color: c.text2),
             textAlign: TextAlign.center,
           ),

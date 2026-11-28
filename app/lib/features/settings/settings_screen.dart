@@ -111,6 +111,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  static String _themeLabel(ThemeMode m) => switch (m) {
+    ThemeMode.system => 'Same as phone',
+    ThemeMode.light => 'Light',
+    ThemeMode.dark => 'Dark',
+  };
+
+  Future<void> _chooseTheme(ThemeMode current) async {
+    final services = context.services;
+    final picked = await showModalBottomSheet<ThemeMode>(
+      context: context,
+      useSafeArea: true,
+      builder: (sheet) => SafeArea(
+        child: RadioGroup<ThemeMode>(
+          groupValue: current,
+          onChanged: (m) => Navigator.pop(sheet, m),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final m in ThemeMode.values) RadioListTile<ThemeMode>(value: m, title: Text(_themeLabel(m))),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (picked != null && picked != current) await services.setThemeMode(picked);
+  }
+
   static const _policyUrl = 'vyrolink.netlify.app/#privacy';
   static const _helpEmail = 'hello@vyrolink.me';
 
@@ -168,6 +195,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       trailing: _googleEmail == null ? const Icon(Icons.chevron_right_rounded) : const Text('Sign out'),
                       onTap: _google,
                     ),
+                ],
+              ),
+              const SectionHeader('Display'),
+              Section(
+                rows: [
+                  ValueListenableBuilder<ThemeMode>(
+                    valueListenable: s.themeMode,
+                    builder: (context, mode, _) => ListTile(
+                      leading: const Icon(Icons.contrast_rounded),
+                      title: const Text('Appearance'),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(_themeLabel(mode), style: t.bodyMedium!.copyWith(color: c.text2)),
+                          const Icon(Icons.chevron_right_rounded),
+                        ],
+                      ),
+                      onTap: () => _chooseTheme(mode),
+                    ),
+                  ),
                 ],
               ),
               const SectionHeader('Messaging'),

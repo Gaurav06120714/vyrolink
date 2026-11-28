@@ -242,6 +242,15 @@ class _GroupScreenState extends State<GroupScreen> {
                     controller: _scroll,
                     reactionSet: const [],
                     onLongPress: _actions,
+                    // Swipe to reply, unless I left the group.
+                    onReply: (_group?.left ?? true)
+                        ? null
+                        : (b) {
+                            final m = _messages.where((x) => idKey(x.groupMsgId) == b.key).firstOrNull;
+                            if (m == null) return;
+                            setState(() => _replyTo = m);
+                            _focus.requestFocus();
+                          },
                     onNearTop: () {
                       if (_messages.length >= _limit) {
                         _limit += _page;

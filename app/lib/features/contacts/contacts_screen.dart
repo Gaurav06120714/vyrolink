@@ -9,8 +9,15 @@ import '../../design/widgets/avatar.dart';
 import '../../design/widgets/states.dart';
 
 /// Doc 16 screen 4: paired contacts with verification badges.
-class ContactsScreen extends StatelessWidget {
+class ContactsScreen extends StatefulWidget {
   const ContactsScreen({super.key});
+
+  @override
+  State<ContactsScreen> createState() => _ContactsScreenState();
+}
+
+class _ContactsScreenState extends State<ContactsScreen> {
+  String _query = '';
 
   @override
   Widget build(BuildContext context) {
@@ -38,9 +45,10 @@ class ContactsScreen extends StatelessWidget {
                   ),
                 );
               }
-              final sorted = [...contacts]
+              final q = _query.trim().toLowerCase();
+              final sorted = [...contacts.where((c) => c.displayName.toLowerCase().contains(q))]
                 ..sort((a, b) => a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase()));
-              return SliverList.builder(
+              final list = SliverList.builder(
                 itemCount: sorted.length,
                 itemBuilder: (context, i) {
                   final c = sorted[i];
@@ -68,6 +76,32 @@ class ContactsScreen extends StatelessWidget {
                     },
                   );
                 },
+              );
+              return SliverMainAxisGroup(
+                slivers: [
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(Space.gutter(context), 0, Space.gutter(context), Space.s),
+                      child: TextField(
+                        decoration: const InputDecoration(
+                          prefixIcon: Icon(Icons.search_rounded),
+                          hintText: 'Search contacts',
+                          isDense: true,
+                        ),
+                        textInputAction: TextInputAction.search,
+                        onChanged: (v) => setState(() => _query = v),
+                      ),
+                    ),
+                  ),
+                  if (sorted.isEmpty)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.all(Space.xl),
+                        child: Center(child: Text('No contact called "${_query.trim()}"')),
+                      ),
+                    ),
+                  list,
+                ],
               );
             },
           ),

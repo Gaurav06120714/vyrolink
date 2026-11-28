@@ -21,12 +21,16 @@ class VyroApp extends StatelessWidget {
     final platform = Theme.of(context).platform;
     return AppScope(
       services: services,
-      child: MaterialApp(
-        title: 'VYRO LINK',
-        debugShowCheckedModeBanner: false,
-        theme: buildTheme(Brightness.light, platform),
-        darkTheme: buildTheme(Brightness.dark, platform),
-        home: const RootGate(),
+      child: ValueListenableBuilder<ThemeMode>(
+        valueListenable: services.themeMode,
+        builder: (context, mode, _) => MaterialApp(
+          title: 'VYRO LINK',
+          debugShowCheckedModeBanner: false,
+          theme: buildTheme(Brightness.light, platform),
+          darkTheme: buildTheme(Brightness.dark, platform),
+          themeMode: mode,
+          home: const RootGate(),
+        ),
       ),
     );
   }
@@ -74,6 +78,7 @@ class _RootGateState extends State<RootGate> {
       s.startup = await s.call((api) => api.start());
       s.profileName = s.startup.hasIdentity ? await s.call((api) => api.setting(AppServices.profileNameKey)) ?? '' : '';
       s.appLock.value = s.startup.hasIdentity && await s.call((api) => api.setting(AppServices.appLockKey)) == '1';
+      if (s.startup.hasIdentity) await s.loadPreferences();
       final capture = s.startup.hasIdentity ? await s.call((api) => api.setting(AppServices.screenCaptureKey)) : null;
       if (capture != null) await s.call((api) => api.setScreenCaptureBlocked(capture == '1'));
       await s.refreshNetwork();
