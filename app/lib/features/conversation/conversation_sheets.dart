@@ -68,6 +68,14 @@ extension _Sheets on _ConversationScreenState {
                       showMessage(context, 'Copied');
                     },
                   ),
+                ListTile(
+                  leading: const Icon(Icons.checklist_rounded),
+                  title: const Text('Select'),
+                  onTap: () {
+                    close();
+                    _startSelect(m);
+                  },
+                ),
                 if (m.outgoing && age < _ConversationScreenState.editWindowSecs && m.attachment == null)
                   ListTile(
                     leading: const Icon(Icons.edit_rounded),

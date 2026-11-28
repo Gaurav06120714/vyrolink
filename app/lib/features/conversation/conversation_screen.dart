@@ -18,6 +18,7 @@ import 'attachment_view.dart';
 import 'paper_screen.dart';
 import 'share_view.dart';
 import 'composer.dart';
+import 'media_screen.dart';
 import 'message_list.dart';
 
 part 'conversation_sheets.dart';
@@ -51,6 +52,9 @@ class _ConversationScreenState extends State<ConversationScreen> with WidgetsBin
   bool _loaded = false;
   bool _loadingMore = false;
   bool _pageOnly = false;
+
+  /// Selection mode: keys of the chosen messages (empty when not selecting).
+  final _picked = <String>{};
   VlFailure? _error;
   Message? _replyTo;
   Message? _editing;
@@ -277,6 +281,72 @@ class _ConversationScreenState extends State<ConversationScreen> with WidgetsBin
     _run((api) => api.react(widget.contactId, m.messageId, mine == 1 ? 0 : 1));
   }
 
+  void _startSelect(Message m) => setState(() => _picked.add(idKey(m.messageId)));
+
+  void _togglePick(BubbleData b) =>
+      setState(() => _picked.contains(b.key) ? _picked.remove(b.key) : _picked.add(b.key));
+
+  /// The chosen messages, oldest first, that still exist.
+  List<Message> get _pickedMessages => [
+    for (final m in _messages.reversed)
+      if (_picked.contains(idKey(m.messageId))) m,
+  ];
+
+  Future<void> _copyPicked() async {
+    final text = [
+      for (final m in _pickedMessages)
+        if (!m.deleted && m.body.isNotEmpty) m.body,
+    ].join('\n');
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    setState(_picked.clear);
+    showMessage(context, 'Copied');
+  }
+
+  /// Stars all of them, or unstars all if every one is already starred.
+  Future<void> _starPicked() async {
+    final ms = _pickedMessages.where((m) => !m.deleted).toList();
+    final star = !ms.every((m) => m.starred);
+    setState(_picked.clear);
+    await _run((api) async {
+      for (final m in ms) {
+        await api.setStarred(m.messageId, star);
+      }
+    }, star ? 'Starred' : 'Unstarred');
+  }
+
+  Future<void> _deletePicked() async {
+    final ms = _pickedMessages;
+    final ok = await _confirm(
+      'Delete ${ms.length == 1 ? 'this message' : '${ms.length} messages'} from this ${kIsWeb ? 'browser' : 'phone'}?',
+      'They stay on $_name\'s ${kIsWeb ? 'device' : 'phone'}.',
+      'Delete',
+    );
+    if (!ok || !mounted) return;
+    setState(_picked.clear);
+    await _run((api) async {
+      for (final m in ms) {
+        await api.deleteForMe(m.messageId);
+      }
+    }, 'Deleted');
+  }
+
+  String get _name => _contact?.displayName ?? widget.initialName;
+
+  PreferredSizeWidget _selectionBar() => AppBar(
+    leading: IconButton(
+      tooltip: 'Cancel selection',
+      icon: const Icon(Icons.close_rounded),
+      onPressed: () => setState(_picked.clear),
+    ),
+    title: Text('${_picked.length} selected'),
+    actions: [
+      IconButton(tooltip: 'Copy', icon: const Icon(Icons.copy_rounded), onPressed: _copyPicked),
+      IconButton(tooltip: 'Star', icon: const Icon(Icons.star_outline_rounded), onPressed: _starPicked),
+      IconButton(tooltip: 'Delete for me', icon: const Icon(Icons.delete_outline_rounded), onPressed: _deletePicked),
+    ],
+  );
+
   void _startReply(Message m) {
     setState(() {
       _editing = null;
@@ -308,168 +378,190 @@ class _ConversationScreenState extends State<ConversationScreen> with WidgetsBin
 
     final items = [for (final m in _messages) BubbleData.fromMessage(m, _reactions[idKey(m.messageId)] ?? const [])];
 
-    return Scaffold(
-      appBar: AppBar(
-        titleSpacing: 0,
-        centerTitle: false,
-        title: Semantics(
-          button: true,
-          label: '$name, $subtitle. Contact details',
-          excludeSemantics: true,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(Radii.card),
-            onTap: () => Routes.contact(context, widget.contactId),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: Space.xs, horizontal: Space.xs),
-              child: Row(
-                children: [
-                  Avatar(name: name, seed: widget.contactId, size: 36),
-                  const SizedBox(width: Space.m),
-                  Flexible(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(name, style: t.titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis),
-                        Row(
-                          children: [
-                            if (_timer > 0)
-                              Icon(Icons.timer_outlined, size: 13, color: c.text2)
-                            else
-                              VerifiedBadge(verified: contact?.verified ?? false, size: 13),
-                            const SizedBox(width: 4),
-                            Flexible(child: Text(subtitle, style: t.bodySmall, maxLines: 1)),
-                          ],
-                        ),
-                      ],
+    // Messages deleted elsewhere drop out of the selection.
+    _picked.retainWhere((k) => items.any((b) => b.key == k));
+    final selecting = _picked.isNotEmpty;
+
+    return PopScope(
+      // Back leaves selection mode first.
+      canPop: !selecting,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) setState(_picked.clear);
+      },
+      child: Scaffold(
+        appBar: selecting
+            ? _selectionBar()
+            : AppBar(
+                titleSpacing: 0,
+                centerTitle: false,
+                title: Semantics(
+                  button: true,
+                  label: '$name, $subtitle. Contact details',
+                  excludeSemantics: true,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(Radii.card),
+                    onTap: () => Routes.contact(context, widget.contactId),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: Space.xs, horizontal: Space.xs),
+                      child: Row(
+                        children: [
+                          Avatar(name: name, seed: widget.contactId, size: 36),
+                          const SizedBox(width: Space.m),
+                          Flexible(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(name, style: t.titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis),
+                                Row(
+                                  children: [
+                                    if (_timer > 0)
+                                      Icon(Icons.timer_outlined, size: 13, color: c.text2)
+                                    else
+                                      VerifiedBadge(verified: contact?.verified ?? false, size: 13),
+                                    const SizedBox(width: 4),
+                                    Flexible(child: Text(subtitle, style: t.bodySmall, maxLines: 1)),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
+                  ),
+                ),
+                actions: [
+                  PopupMenuButton<String>(
+                    tooltip: 'More',
+                    icon: const Icon(Icons.more_horiz_rounded),
+                    onSelected: (v) => switch (v) {
+                      'search' => Routes.search(context, contactId: widget.contactId),
+                      'timer' => _chooseTimer(),
+                      'pinned' => _showFlagged(true),
+                      'starred' => _showFlagged(false),
+                      'media' => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => MediaScreen(contactId: widget.contactId, name: name),
+                        ),
+                      ),
+                      _ => Routes.contact(context, widget.contactId),
+                    },
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(value: 'search', child: Text('Search in chat')),
+                      PopupMenuItem(value: 'timer', child: Text('Disappearing messages')),
+                      PopupMenuItem(value: 'pinned', child: Text('Pinned messages')),
+                      PopupMenuItem(value: 'starred', child: Text('Starred messages')),
+                      PopupMenuItem(value: 'media', child: Text('Media and files')),
+                      PopupMenuItem(value: 'contact', child: Text('Contact details')),
+                    ],
                   ),
                 ],
               ),
-            ),
-          ),
-        ),
-        actions: [
-          PopupMenuButton<String>(
-            tooltip: 'More',
-            icon: const Icon(Icons.more_horiz_rounded),
-            onSelected: (v) => switch (v) {
-              'search' => Routes.search(context, contactId: widget.contactId),
-              'timer' => _chooseTimer(),
-              'pinned' => _showFlagged(true),
-              'starred' => _showFlagged(false),
-              _ => Routes.contact(context, widget.contactId),
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'search', child: Text('Search in chat')),
-              PopupMenuItem(value: 'timer', child: Text('Disappearing messages')),
-              PopupMenuItem(value: 'pinned', child: Text('Pinned messages')),
-              PopupMenuItem(value: 'starred', child: Text('Starred messages')),
-              PopupMenuItem(value: 'contact', child: Text('Contact details')),
-            ],
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
-          const RelayBanner(),
-          Expanded(
-            child: _error != null && !_loaded
-                ? ErrorState(failure: _error!, onRetry: _reload)
-                : !_loaded
-                ? const SizedBox.shrink()
-                : contact == null
-                ? const EmptyState(
-                    icon: Icons.person_off_outlined,
-                    title: 'Contact not found',
-                    body: 'This contact is no longer on this phone.',
-                  )
-                : Stack(
-                    children: [
-                      MessageList(
-                        items: items,
-                        controller: _scroll,
-                        reactionSet: _s.startup.reactions,
-                        onLongPress: _actions,
-                        onReply: (b) {
-                          final m = _find(b);
-                          if (m != null) _startReply(m);
-                        },
-                        onQuickReact: _quickReact,
-                        onNearTop: _loadMore,
-                        header: _messages.length < _limit ? _FirstNotice(name: name) : null,
-                      ),
-                      PositionedDirectional(
-                        end: Space.l,
-                        bottom: Space.l,
-                        child: IgnorePointer(
-                          ignoring: !_showJump,
-                          child: ExcludeSemantics(
-                            excluding: !_showJump,
-                            child: AnimatedScale(
-                              scale: _showJump ? 1 : 0,
-                              duration: Motion.micro,
-                              child: FloatingActionButton.small(
-                                heroTag: null,
-                                tooltip: 'Jump to newest',
-                                backgroundColor: c.surface,
-                                foregroundColor: c.text,
-                                onPressed: () => _scroll.animateTo(0, duration: Motion.nav, curve: Curves.easeOutCubic),
-                                child: const Icon(Icons.keyboard_arrow_down_rounded),
+        body: Column(
+          children: [
+            const RelayBanner(),
+            Expanded(
+              child: _error != null && !_loaded
+                  ? ErrorState(failure: _error!, onRetry: _reload)
+                  : !_loaded
+                  ? const SizedBox.shrink()
+                  : contact == null
+                  ? const EmptyState(
+                      icon: Icons.person_off_outlined,
+                      title: 'Contact not found',
+                      body: 'This contact is no longer on this phone.',
+                    )
+                  : Stack(
+                      children: [
+                        MessageList(
+                          items: items,
+                          controller: _scroll,
+                          reactionSet: _s.startup.reactions,
+                          onLongPress: selecting ? _togglePick : _actions,
+                          onTap: selecting ? _togglePick : null,
+                          selected: _picked,
+                          onReply: (b) {
+                            final m = _find(b);
+                            if (m != null) _startReply(m);
+                          },
+                          onQuickReact: _quickReact,
+                          onNearTop: _loadMore,
+                          header: _messages.length < _limit ? _FirstNotice(name: name) : null,
+                        ),
+                        PositionedDirectional(
+                          end: Space.l,
+                          bottom: Space.l,
+                          child: IgnorePointer(
+                            ignoring: !_showJump,
+                            child: ExcludeSemantics(
+                              excluding: !_showJump,
+                              child: AnimatedScale(
+                                scale: _showJump ? 1 : 0,
+                                duration: Motion.micro,
+                                child: FloatingActionButton.small(
+                                  heroTag: null,
+                                  tooltip: 'Jump to newest',
+                                  backgroundColor: c.surface,
+                                  foregroundColor: c.text,
+                                  onPressed: () =>
+                                      _scroll.animateTo(0, duration: Motion.nav, curve: Curves.easeOutCubic),
+                                  child: const Icon(Icons.keyboard_arrow_down_rounded),
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-          ),
-          if (contact != null && contact.blocked)
-            Material(
-              color: c.surface,
-              child: SafeArea(
-                top: false,
-                child: Padding(
-                  padding: const EdgeInsets.all(Space.l),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text('You blocked $name. You will not receive their messages.', style: t.bodyMedium),
-                      ),
-                      TextButton(
-                        onPressed: () => _run((api) => api.setBlocked(widget.contactId, false), 'Unblocked'),
-                        child: const Text('Unblock'),
-                      ),
-                    ],
+                      ],
+                    ),
+            ),
+            if (contact != null && contact.blocked)
+              Material(
+                color: c.surface,
+                child: SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.all(Space.l),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text('You blocked $name. You will not receive their messages.', style: t.bodyMedium),
+                        ),
+                        TextButton(
+                          onPressed: () => _run((api) => api.setBlocked(widget.contactId, false), 'Unblocked'),
+                          child: const Text('Unblock'),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
+              )
+            else if (contact != null && !selecting)
+              Composer(
+                controller: _text,
+                focusNode: _focus,
+                maxBytes: _s.startup.maxTextBytes,
+                onSend: _send,
+                context: _editing != null
+                    ? ComposerContext(icon: Icons.edit_rounded, title: 'Editing', text: _editing!.body)
+                    : _replyTo != null
+                    ? ComposerContext(
+                        icon: Icons.reply_rounded,
+                        title: 'Replying to ${_replyTo!.outgoing ? 'yourself' : name}',
+                        text: _replyTo!.body,
+                      )
+                    : null,
+                onAttach: _editing == null ? _attach : null,
+                onCancelContext: () {
+                  if (_editing != null) _text.clear();
+                  setState(() {
+                    _editing = null;
+                    _replyTo = null;
+                  });
+                },
               ),
-            )
-          else if (contact != null)
-            Composer(
-              controller: _text,
-              focusNode: _focus,
-              maxBytes: _s.startup.maxTextBytes,
-              onSend: _send,
-              context: _editing != null
-                  ? ComposerContext(icon: Icons.edit_rounded, title: 'Editing', text: _editing!.body)
-                  : _replyTo != null
-                  ? ComposerContext(
-                      icon: Icons.reply_rounded,
-                      title: 'Replying to ${_replyTo!.outgoing ? 'yourself' : name}',
-                      text: _replyTo!.body,
-                    )
-                  : null,
-              onAttach: _editing == null ? _attach : null,
-              onCancelContext: () {
-                if (_editing != null) _text.clear();
-                setState(() {
-                  _editing = null;
-                  _replyTo = null;
-                });
-              },
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }

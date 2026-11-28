@@ -95,6 +95,8 @@ class MessageList extends StatelessWidget {
     required this.onLongPress,
     this.onReply,
     this.onQuickReact,
+    this.onTap,
+    this.selected = const {},
     this.controller,
     this.onNearTop,
     this.header,
@@ -110,6 +112,10 @@ class MessageList extends StatelessWidget {
 
   /// Double-tap a message to react with the first reaction (again to remove it).
   final void Function(BubbleData)? onQuickReact;
+
+  /// Selection mode: a tap toggles a message, and [selected] holds their keys.
+  final void Function(BubbleData)? onTap;
+  final Set<String> selected;
   final ScrollController? controller;
   final VoidCallback? onNearTop;
 
@@ -154,8 +160,10 @@ class MessageList extends StatelessWidget {
                   showStatus: m.key == newestOutgoing,
                   reactionSet: reactionSet,
                   onLongPress: () => onLongPress(m),
-                  onReply: onReply == null || m.deleted ? null : () => onReply!(m),
-                  onQuickReact: onQuickReact == null || m.deleted ? null : () => onQuickReact!(m),
+                  onReply: onReply == null || m.deleted || onTap != null ? null : () => onReply!(m),
+                  onQuickReact: onQuickReact == null || m.deleted || onTap != null ? null : () => onQuickReact!(m),
+                  onTap: onTap == null ? null : () => onTap!(m),
+                  selected: selected.contains(m.key),
                 ),
               ),
             ],
@@ -209,6 +217,8 @@ class Bubble extends StatelessWidget {
     required this.onLongPress,
     this.onReply,
     this.onQuickReact,
+    this.onTap,
+    this.selected = false,
   });
 
   final BubbleData data;
@@ -217,6 +227,10 @@ class Bubble extends StatelessWidget {
   final List<String> reactionSet;
   final VoidCallback onLongPress;
   final VoidCallback? onReply, onQuickReact;
+
+  /// Set only in selection mode.
+  final VoidCallback? onTap;
+  final bool selected;
 
   @override
   Widget build(BuildContext context) {
@@ -266,131 +280,181 @@ class Bubble extends StatelessWidget {
     return Semantics(
       container: true,
       label: semantics,
+      selected: onTap != null ? selected : null,
+      onTap: onTap,
       excludeSemantics: !interactive,
       onLongPressHint: 'Message actions',
       customSemanticsActions: {
         const CustomSemanticsAction(label: 'Message actions'): onLongPress,
         const CustomSemanticsAction(label: 'Reply'): ?onReply,
       },
-      child: _SwipeToReply(
-        onReply: onReply,
-        child: Align(
-          alignment: out ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: maxWidth),
-            child: Column(
-              crossAxisAlignment: out ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-              children: [
-                if (showAuthor)
-                  Padding(
-                    padding: const EdgeInsetsDirectional.only(start: Space.m, bottom: 2),
-                    child: Text(data.author!, style: t.labelMedium!.copyWith(color: c.accent)),
-                  ),
-                _HoverActions(
-                  outgoing: out,
-                  onActions: onLongPress,
-                  child: GestureDetector(
-                    // Not on cards with their own buttons: a double-tap
-                    // recogniser would delay their taps.
-                    onDoubleTap: interactive ? null : onQuickReact,
-                    onLongPress: onLongPress,
-                    // Right-click with a mouse (web chat, desktop) opens the same actions.
-                    onSecondaryTap: onLongPress,
-                    child: Container(
-                      padding: const EdgeInsets.fromLTRB(Space.m, Space.s, Space.m, 6),
-                      decoration: BoxDecoration(
-                        color: bg,
-                        borderRadius: radius,
-                        border: data.deleted ? Border.all(color: c.divider) : null,
+      child: _Selectable(
+        selecting: onTap != null,
+        selected: selected,
+        onTap: onTap,
+        child: _SwipeToReply(
+          onReply: onReply,
+          child: Align(
+            alignment: out ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: maxWidth),
+              child: Column(
+                crossAxisAlignment: out ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+                children: [
+                  if (showAuthor)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(start: Space.m, bottom: 2),
+                      child: Text(data.author!, style: t.labelMedium!.copyWith(color: c.accent)),
+                    ),
+                  _HoverActions(
+                    outgoing: out,
+                    onActions: onLongPress,
+                    child: GestureDetector(
+                      // Not on cards with their own buttons: a double-tap
+                      // recogniser would delay their taps.
+                      onTap: onTap,
+                      onDoubleTap: interactive ? null : onQuickReact,
+                      onLongPress: onLongPress,
+                      // Right-click with a mouse (web chat, desktop) opens the same actions.
+                      onSecondaryTap: onLongPress,
+                      child: Container(
+                        padding: const EdgeInsets.fromLTRB(Space.m, Space.s, Space.m, 6),
+                        decoration: BoxDecoration(
+                          color: bg,
+                          borderRadius: radius,
+                          border: data.deleted ? Border.all(color: c.divider) : null,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (data.forwarded && !data.deleted)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 2),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.shortcut_rounded, size: 14, color: meta),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      'Forwarded',
+                                      style: t.labelSmall!.copyWith(color: meta, fontStyle: FontStyle.italic),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            if (hasQuote && !data.deleted) _Quote(quoted: quoted, onBubble: out),
+                            if (att != null) AttachmentView(messageId: data.id, info: att, onBubble: out),
+                            if (data.location != null && !data.deleted)
+                              LocationCard(info: data.location!, onBubble: out, label: data.author ?? 'Shared location')
+                            else if (data.poll != null && !data.deleted)
+                              PollCard(pollId: data.id, poll: data.poll!, onBubble: out)
+                            else if (data.intro != null && !data.deleted)
+                              IntroCard(body: body, intro: data.intro!, onBubble: out)
+                            else if (body.isNotEmpty || att == null)
+                              Text(
+                                body,
+                                style: t.bodyLarge!.copyWith(
+                                  color: fg,
+                                  fontStyle: data.deleted ? FontStyle.italic : null,
+                                ),
+                              ),
+                            const SizedBox(height: 2),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (data.pinned) ...[
+                                  Icon(Icons.push_pin_rounded, size: 12, color: meta),
+                                  const SizedBox(width: 3),
+                                ],
+                                if (data.starred) ...[
+                                  Icon(Icons.star_rounded, size: 12, color: meta),
+                                  const SizedBox(width: 3),
+                                ],
+                                if (data.disappearsAtSecs != null) ...[
+                                  Icon(Icons.timer_outlined, size: 12, color: meta),
+                                  const SizedBox(width: 3),
+                                ],
+                                if (data.edited && !data.deleted)
+                                  Text('Edited · ', style: t.bodySmall!.copyWith(color: meta, fontSize: 12)),
+                                Text(time, style: t.bodySmall!.copyWith(color: meta, fontSize: 12)),
+                                if (data.state != null && !data.deleted) ...[
+                                  const SizedBox(width: 4),
+                                  DeliveryGlyph(state: data.state!, size: 14, color: meta),
+                                ],
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                    ),
+                  ),
+                  if (data.reactions.isNotEmpty && !data.deleted)
+                    _Reactions(reactions: data.reactions, set: reactionSet),
+                  if (showStatus && out && (info != null || data.status != null))
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4, right: 4, left: 4),
+                      child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (data.forwarded && !data.deleted)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 2),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(Icons.shortcut_rounded, size: 14, color: meta),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    'Forwarded',
-                                    style: t.labelSmall!.copyWith(color: meta, fontStyle: FontStyle.italic),
-                                  ),
-                                ],
-                              ),
+                          if (data.state != null) ...[
+                            DeliveryGlyph(state: data.state!, size: 13),
+                            const SizedBox(width: 4),
+                          ],
+                          Flexible(
+                            child: Text(
+                              data.status ?? info!.label,
+                              style: t.bodySmall!.copyWith(color: info?.tone(c) ?? c.text2),
                             ),
-                          if (hasQuote && !data.deleted) _Quote(quoted: quoted, onBubble: out),
-                          if (att != null) AttachmentView(messageId: data.id, info: att, onBubble: out),
-                          if (data.location != null && !data.deleted)
-                            LocationCard(info: data.location!, onBubble: out, label: data.author ?? 'Shared location')
-                          else if (data.poll != null && !data.deleted)
-                            PollCard(pollId: data.id, poll: data.poll!, onBubble: out)
-                          else if (data.intro != null && !data.deleted)
-                            IntroCard(body: body, intro: data.intro!, onBubble: out)
-                          else if (body.isNotEmpty || att == null)
-                            Text(
-                              body,
-                              style: t.bodyLarge!.copyWith(
-                                color: fg,
-                                fontStyle: data.deleted ? FontStyle.italic : null,
-                              ),
-                            ),
-                          const SizedBox(height: 2),
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (data.pinned) ...[
-                                Icon(Icons.push_pin_rounded, size: 12, color: meta),
-                                const SizedBox(width: 3),
-                              ],
-                              if (data.starred) ...[
-                                Icon(Icons.star_rounded, size: 12, color: meta),
-                                const SizedBox(width: 3),
-                              ],
-                              if (data.disappearsAtSecs != null) ...[
-                                Icon(Icons.timer_outlined, size: 12, color: meta),
-                                const SizedBox(width: 3),
-                              ],
-                              if (data.edited && !data.deleted)
-                                Text('Edited · ', style: t.bodySmall!.copyWith(color: meta, fontSize: 12)),
-                              Text(time, style: t.bodySmall!.copyWith(color: meta, fontSize: 12)),
-                              if (data.state != null && !data.deleted) ...[
-                                const SizedBox(width: 4),
-                                DeliveryGlyph(state: data.state!, size: 14, color: meta),
-                              ],
-                            ],
                           ),
                         ],
                       ),
                     ),
-                  ),
-                ),
-                if (data.reactions.isNotEmpty && !data.deleted) _Reactions(reactions: data.reactions, set: reactionSet),
-                if (showStatus && out && (info != null || data.status != null))
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4, right: 4, left: 4),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (data.state != null) ...[
-                          DeliveryGlyph(state: data.state!, size: 13),
-                          const SizedBox(width: 4),
-                        ],
-                        Flexible(
-                          child: Text(
-                            data.status ?? info!.label,
-                            style: t.bodySmall!.copyWith(color: info?.tone(c) ?? c.text2),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Selection mode: a check circle beside each message and a tint on the
+/// chosen ones; a tap anywhere on the row toggles it.
+class _Selectable extends StatelessWidget {
+  const _Selectable({required this.selecting, required this.selected, required this.onTap, required this.child});
+
+  final bool selecting, selected;
+  final VoidCallback? onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!selecting) return child;
+    final c = VlColors.of(context);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Container(
+        decoration: BoxDecoration(
+          color: selected ? c.accent.withValues(alpha: 0.12) : null,
+          borderRadius: BorderRadius.circular(Radii.card),
+        ),
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Row(
+          children: [
+            Padding(
+              padding: const EdgeInsetsDirectional.only(start: Space.xs, end: Space.s),
+              child: Icon(
+                selected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                size: 22,
+                color: selected ? c.accent : c.text2,
+              ),
+            ),
+            // The message itself is not tappable while selecting.
+            Expanded(child: IgnorePointer(child: child)),
+          ],
         ),
       ),
     );
