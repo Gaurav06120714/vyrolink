@@ -103,6 +103,8 @@ class MessageList extends StatelessWidget {
     this.keyFor,
     this.highlight,
     this.onJump,
+    this.newFrom,
+    this.newCount = 0,
   });
 
   /// Newest first.
@@ -134,11 +136,32 @@ class MessageList extends StatelessWidget {
   /// Tap a reply quote: go to the message it quotes.
   final void Function(Uint8List messageId)? onJump;
 
+  /// The first message that was unread when the chat opened; a "New
+  /// messages" line goes above it.
+  final String? newFrom;
+  final int newCount;
+
   @override
   Widget build(BuildContext context) {
     final c = VlColors.of(context);
     final byId = {for (final m in items) m.key: m};
     final newestOutgoing = items.where((m) => m.outgoing && !m.deleted).firstOrNull?.key;
+    // Chat text size from Settings, on top of the phone's own text size.
+    return ValueListenableBuilder<double>(
+      valueListenable: context.services.chatTextScale,
+      builder: (context, f, list) {
+        if (f == 1) return list!;
+        final mq = MediaQuery.of(context);
+        return MediaQuery(
+          data: mq.copyWith(textScaler: TextScaler.linear(mq.textScaler.scale(16) / 16 * f)),
+          child: list!,
+        );
+      },
+      child: _list(context, c, byId, newestOutgoing),
+    );
+  }
+
+  Widget _list(BuildContext context, VlColors c, Map<String, BubbleData> byId, String? newestOutgoing) {
     return NotificationListener<ScrollNotification>(
       onNotification: (n) {
         if (onNearTop != null && n.metrics.extentAfter < 600) onNearTop!();
@@ -162,6 +185,7 @@ class MessageList extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (newDay) _DaySeparator(label: dayLabel(context, day)),
+              if (m.key == newFrom) _NewMessages(count: newCount),
               AnimatedContainer(
                 key: keyFor?.call(m.key),
                 duration: Motion.nav,
@@ -218,6 +242,36 @@ class _DaySeparator extends StatelessWidget {
             decoration: BoxDecoration(color: c.surface2, borderRadius: BorderRadius.circular(Radii.chip)),
             child: Text(label, style: Theme.of(context).textTheme.labelMedium!.copyWith(color: c.text2)),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NewMessages extends StatelessWidget {
+  const _NewMessages({required this.count});
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = VlColors.of(context);
+    final line = Expanded(child: Divider(color: c.accent.withValues(alpha: 0.5)));
+    return Padding(
+      padding: const EdgeInsets.only(top: Space.l),
+      child: Semantics(
+        header: true,
+        child: Row(
+          children: [
+            line,
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Space.m),
+              child: Text(
+                count == 1 ? '1 new message' : '$count new messages',
+                style: Theme.of(context).textTheme.labelMedium!.copyWith(color: c.accent),
+              ),
+            ),
+            line,
+          ],
         ),
       ),
     );

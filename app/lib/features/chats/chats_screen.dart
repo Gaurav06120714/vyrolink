@@ -63,6 +63,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
     final key = _keyOf(e);
     final pinned = s.pinnedChats.value.contains(key);
     final archived = s.archivedChats.value.contains(key);
+    final muted = s.mutedChats.value.contains(key);
     final unread = e.direct?.unread ?? 0;
     final choice = await showModalBottomSheet<_ChatAction>(
       context: context,
@@ -84,6 +85,11 @@ class _ChatsScreenState extends State<ChatsScreen> {
                 onTap: () => Navigator.pop(sheet, _ChatAction.read),
               ),
             ListTile(
+              leading: Icon(muted ? Icons.notifications_active_outlined : Icons.notifications_off_outlined),
+              title: Text(muted ? 'Unmute' : 'Mute notifications'),
+              onTap: () => Navigator.pop(sheet, _ChatAction.mute),
+            ),
+            ListTile(
               leading: Icon(archived ? Icons.unarchive_outlined : Icons.archive_outlined),
               title: Text(archived ? 'Unarchive' : 'Archive'),
               onTap: () => Navigator.pop(sheet, _ChatAction.archive),
@@ -97,6 +103,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
         await s.togglePinned(key);
       case _ChatAction.read:
         await s.mutate((api) => api.markRead(e.direct!.contact.contactId));
+      case _ChatAction.mute:
+        await s.toggleMuted(key);
+        if (mounted) showMessage(context, muted ? 'Notifications on for this chat' : 'Muted. Messages still arrive.');
       case _ChatAction.archive:
         await s.toggleArchived(key);
         if (mounted) showMessage(context, archived ? 'Moved back to chats' : 'Archived');
@@ -211,9 +220,10 @@ class _ChatsScreenState extends State<ChatsScreen> {
               }
               final s = context.services;
               return ListenableBuilder(
-                listenable: Listenable.merge([s.pinnedChats, s.archivedChats]),
+                listenable: Listenable.merge([s.pinnedChats, s.archivedChats, s.mutedChats]),
                 builder: (context, _) {
                   final pinned = s.pinnedChats.value;
+                  final muted = s.mutedChats.value;
                   final archived = s.archivedChats.value;
                   final inArchive = entries.where((e) => archived.contains(_keyOf(e))).toList();
                   // The archive view closes itself once it is empty.
@@ -248,6 +258,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                         itemBuilder: (context, i) => _ChatRow(
                           entry: shown[i],
                           pinned: pinned.contains(_keyOf(shown[i])),
+                          muted: muted.contains(_keyOf(shown[i])),
                           // Only the two-pane layout shows a selection; on phones a chat is its own page.
                           selected:
                               MediaQuery.sizeOf(context).width >= 840 &&
@@ -280,7 +291,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
   }
 }
 
-enum _ChatAction { pin, read, archive }
+enum _ChatAction { pin, read, mute, archive }
 
 String _keyOf(ChatEntry e) => idKey(e.direct?.contact.contactId ?? e.group!.groupId);
 
@@ -291,11 +302,12 @@ class _ChatRow extends StatelessWidget {
     required this.onActions,
     this.selected = false,
     this.pinned = false,
+    this.muted = false,
   });
   final ChatEntry entry;
   final VoidCallback onTap;
   final VoidCallback onActions;
-  final bool selected, pinned;
+  final bool selected, pinned, muted;
 
   @override
   Widget build(BuildContext context) {
@@ -317,15 +329,15 @@ class _ChatRow extends StatelessWidget {
 
     String preview;
     DeliveryState? glyph;
-    var muted = false;
+    var faint = false;
     if (d != null) {
       final m = d.last;
       if (m == null) {
         preview = 'Paired. Say hello.';
-        muted = true;
+        faint = true;
       } else if (m.deleted) {
         preview = 'Message deleted';
-        muted = true;
+        faint = true;
       } else {
         preview = m.body;
       }
@@ -334,7 +346,7 @@ class _ChatRow extends StatelessWidget {
       final m = entry.groupLast;
       if (m == null) {
         preview = g!.left ? 'You left this group' : 'Group created';
-        muted = true;
+        faint = true;
       } else {
         final author = m.outgoing
             ? 'You'
@@ -348,6 +360,7 @@ class _ChatRow extends StatelessWidget {
     final label = [
       name,
       if (pinned) 'pinned',
+      if (muted) 'muted',
       if (d?.contact.blocked ?? false) 'blocked',
       if (near) 'nearby',
       if (unread > 0) '$unread unread',
@@ -361,7 +374,7 @@ class _ChatRow extends StatelessWidget {
       label: label,
       excludeSemantics: true,
       selected: selected,
-      onLongPressHint: 'Pin or unpin',
+      onLongPressHint: 'Chat options',
       child: InkWell(
         onTap: onTap,
         onLongPress: onActions,
@@ -392,6 +405,10 @@ class _ChatRow extends StatelessWidget {
                         ],
                         if (near) ...[const SizedBox(width: Space.s), NearbyTag(contactId: d!.contact.contactId)],
                         const Spacer(),
+                        if (muted) ...[
+                          Icon(Icons.notifications_off_outlined, size: 14, color: c.text2),
+                          const SizedBox(width: Space.xs),
+                        ],
                         if (pinned) ...[
                           Icon(Icons.push_pin_rounded, size: 14, color: c.text2),
                           const SizedBox(width: Space.xs),
@@ -436,7 +453,7 @@ class _ChatRow extends StatelessWidget {
                                   overflow: TextOverflow.ellipsis,
                                   style: t.bodyMedium!.copyWith(
                                     color: c.text2,
-                                    fontStyle: muted ? FontStyle.italic : null,
+                                    fontStyle: faint ? FontStyle.italic : null,
                                   ),
                                 ),
                         ),

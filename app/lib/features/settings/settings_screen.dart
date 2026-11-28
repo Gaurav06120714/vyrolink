@@ -12,6 +12,8 @@ import '../../design/tokens.dart';
 import '../../design/widgets/avatar.dart';
 import '../../design/widgets/brand_mark.dart';
 import '../../design/widgets/states.dart';
+import 'notifications_screen.dart';
+import 'quick_replies_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -100,17 +102,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     setState(() => s.profileName = name);
   }
 
-  Future<void> _notifications() async {
-    final s = context.services;
-    final state = await s.call((api) => api.requestNotificationPermission());
-    if (!mounted) return;
-    if (state == PermissionState.granted) {
-      showMessage(context, 'Notifications are on. They never show the sender or the text.');
-    } else {
-      showMessage(context, 'Notifications are off. You can change this in Settings.');
-    }
-  }
-
   static String _themeLabel(ThemeMode m) => switch (m) {
     ThemeMode.system => 'Same as phone',
     ThemeMode.light => 'Light',
@@ -136,6 +127,42 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
     );
     if (picked != null && picked != current) await services.setThemeMode(picked);
+  }
+
+  static const _textSizes = [(0.9, 'Small'), (1.0, 'Default'), (1.15, 'Large'), (1.3, 'Larger')];
+
+  static String _textSizeLabel(double scale) => _textSizes.where((e) => e.$1 == scale).firstOrNull?.$2 ?? 'Default';
+
+  Future<void> _chooseTextSize(double current) async {
+    final services = context.services;
+    final picked = await showModalBottomSheet<double>(
+      context: context,
+      useSafeArea: true,
+      builder: (sheet) => SafeArea(
+        child: RadioGroup<double>(
+          groupValue: current,
+          onChanged: (v) => Navigator.pop(sheet, v),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(Space.xl, Space.s, Space.xl, Space.s),
+                child: Text(
+                  'Message text in chats. Your phone\'s text size still applies on top.',
+                  style: Theme.of(sheet).textTheme.bodySmall,
+                ),
+              ),
+              for (final (scale, label) in _textSizes)
+                RadioListTile<double>(
+                  value: scale,
+                  title: Text(label, textScaler: TextScaler.linear(scale)),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (picked != null && picked != current) await services.setChatTextScale(picked);
   }
 
   static const _policyUrl = 'vyrolink.netlify.app/#privacy';
@@ -215,6 +242,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       onTap: () => _chooseTheme(mode),
                     ),
                   ),
+                  ValueListenableBuilder<double>(
+                    valueListenable: s.chatTextScale,
+                    builder: (context, scale, _) => ListTile(
+                      leading: const Icon(Icons.format_size_rounded),
+                      title: const Text('Chat text size'),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(_textSizeLabel(scale), style: t.bodyMedium!.copyWith(color: c.text2)),
+                          const Icon(Icons.chevron_right_rounded),
+                        ],
+                      ),
+                      onTap: () => _chooseTextSize(scale),
+                    ),
+                  ),
                 ],
               ),
               const SectionHeader('Messaging'),
@@ -240,13 +282,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                     onTap: () => Routes.network(context),
                   ),
-                  if (!kIsWeb)
-                    ListTile(
+                  ValueListenableBuilder<List<String>>(
+                    valueListenable: s.quickReplies,
+                    builder: (context, replies, _) => ListTile(
+                      leading: const Icon(Icons.bolt_rounded),
+                      title: const Text('Quick replies'),
+                      subtitle: Text(
+                        replies.isEmpty
+                            ? 'Save phrases, then type / in a chat'
+                            : '${replies.length} saved · type / in a chat',
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () =>
+                          Navigator.of(context)
+                              .push(MaterialPageRoute<void>(builder: (_) => const QuickRepliesScreen())),
+                    ),
+                  ),
+                  ValueListenableBuilder<bool>(
+                    valueListenable: s.notifyPreview,
+                    builder: (context, preview, _) => ListTile(
                       leading: const Icon(Icons.notifications_none_rounded),
                       title: const Text('Notifications'),
-                      subtitle: const Text('Only "You have a new message". No names, no text.'),
-                      onTap: _notifications,
+                      subtitle: Text(
+                        preview ? 'Show who wrote and what' : 'Only "You have a new message". No names, no text.',
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () =>
+                          Navigator.of(context)
+                              .push(MaterialPageRoute<void>(builder: (_) => const NotificationsScreen())),
                     ),
+                  ),
                 ],
               ),
               if (!kIsWeb) const SectionHeader('Permissions'),

@@ -2,9 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:vl_host/vl_host.dart';
 
+import '../../app/failure.dart';
+import '../../app/live.dart';
+import '../../app/new_messages.dart';
 import '../../app/services.dart';
+import '../../web/host.dart';
 import '../../design/tokens.dart';
 import '../chats/chats_screen.dart';
 import '../contacts/contacts_screen.dart';
@@ -26,6 +31,9 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   int _index = 0;
   Timer? _poll;
+  final _watch = NewMessageWatch();
+  late final _check = Serial(_checkArrivals).run;
+  late final AppServices _s = context.services;
 
   static const _destinations = [
     (Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded, 'Chats'),
@@ -38,13 +46,66 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _startPolling();
+    _s.changes.addListener(_check);
+    _check(); // Records what is already there; nothing pops up for it.
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _s.changes.removeListener(_check);
     _poll?.cancel();
     super.dispose();
+  }
+
+  /// After each data change: announce messages that just arrived, except in
+  /// the chat on screen and in muted chats.
+  Future<void> _checkArrivals() async {
+    final List<Arrival> arrivals;
+    try {
+      arrivals = _watch.diff(await _s.call(loadChats));
+    } on VlFailure {
+      return;
+    }
+    final shown = [
+      for (final a in arrivals)
+        if (a.chatKey != _s.openChat.value && !_s.mutedChats.value.contains(a.chatKey)) a,
+    ];
+    if (shown.isEmpty || !mounted) return;
+    if (pageHidden()) {
+      // Web chat in a background tab: a browser notification, private by default.
+      final one = shown.length == 1 && _s.notifyPreview.value;
+      systemNotify(
+        one ? shown.first.name : 'VYRO LINK',
+        one ? shown.first.preview : (shown.length == 1 ? 'You have a new message.' : 'You have new messages.'),
+      );
+      return;
+    }
+    // In the background the phone hosts post the notification instead.
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (state != null && state != AppLifecycleState.resumed) return;
+    HapticFeedback.lightImpact();
+    final one = shown.length == 1 ? shown.first : null;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text(
+            one == null ? '${shown.length} new messages' : '${one.name}: ${one.preview}',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          action: SnackBarAction(
+            label: 'Open',
+            onPressed: () {
+              if (one == null) return _select(0);
+              final e = one.entry;
+              e.direct != null ? Routes.conversation(context, e.direct!.contact) : Routes.group(context, e.group!);
+            },
+          ),
+        ),
+      );
   }
 
   /// The relay pushes status on every link and radio change (networkChanged);

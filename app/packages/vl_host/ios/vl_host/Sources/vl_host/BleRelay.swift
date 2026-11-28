@@ -285,25 +285,50 @@ final class BleRelay: NSObject {
     }
   }
 
-  /// A generic local notification when mail arrived while the app was not in
-  /// front. Never includes the sender or the text (Doc 16 §11 default).
+  // Written by the app (services.dart): keep the keys in step.
+  private static let mutedKey = "chats.muted"
+  private static let previewKey = "notify.preview"
+
+  /// A local notification when mail arrived while the app was not in front.
+  /// Generic unless the person turned on names and text in Settings (Doc 16
+  /// §11 default). Muted chats never notify.
   private func notifyIfBackgrounded() {
     // ADR-029: a paired contact came into range. Says nobody's name.
     if let arrived = nodeProvider()?.takeNearbyArrivals(), arrived > 0 {
       post(id: "vl.contact-nearby", body: "A contact is nearby.")
     }
-    guard let summaries = try? nodeProvider()?.conversationSummaries() else { return }
-    let unread = summaries.reduce(0) { $0 + Int($1.unread) }
+    guard let node = nodeProvider(), let summaries = try? node.conversationSummaries() else { return }
+    let muted = Set((try? node.setting(key: Self.mutedKey))?.split(separator: ",").map(String.init) ?? [])
+    let audible = summaries.filter { !muted.contains(Self.hex($0.contact.contactId)) }
+    let unread = audible.reduce(0) { $0 + Int($1.unread) }
     defer { lastUnread = unread }
     guard let before = lastUnread, unread > before else { return }
-    post(id: "vl.new-message", body: "You have a new message.")
+    if (try? node.setting(key: Self.previewKey)) == "1",
+      let chat = audible.filter({ $0.unread > 0 }).max(by: { ($0.last?.createdAtSecs ?? 0) < ($1.last?.createdAtSecs ?? 0) }),
+      let m = chat.last, !m.outgoing, !m.deleted
+    {
+      post(id: "vl.new-message", title: chat.contact.displayName, body: String(Self.describe(m).prefix(200)))
+    } else {
+      post(id: "vl.new-message", body: "You have a new message.")
+    }
   }
 
-  private func post(id: String, body: String) {
+  /// What a preview says; never a location.
+  private static func describe(_ m: VlCore.Message) -> String {
+    if m.location != nil { return "Shared a location" }
+    if let poll = m.poll { return "Poll: \(poll.question)" }
+    if let att = m.attachment, m.body.isEmpty { return att.kind == 1 ? "Photo" : "File" }
+    return m.body
+  }
+
+  /// The same lowercase hex as `idKey` in the app.
+  private static func hex(_ id: Data) -> String { id.map { String(format: "%02x", $0) }.joined() }
+
+  private func post(id: String, title: String = "VYRO LINK", body: String) {
     DispatchQueue.main.async {
       guard UIApplication.shared.applicationState != .active else { return }
       let content = UNMutableNotificationContent()
-      content.title = "VYRO LINK"
+      content.title = title
       content.body = body
       content.sound = .default
       UNUserNotificationCenter.current().add(

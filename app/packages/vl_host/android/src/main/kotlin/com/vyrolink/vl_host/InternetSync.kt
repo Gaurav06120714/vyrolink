@@ -100,9 +100,15 @@ class InternetSyncJob : JobService() {
         val node = host.node
         if (node == null || !node.hasIdentity() || node.setting(InternetSync.ENABLED) != "1") {
           InternetSync.schedule(applicationContext, false)
-        } else if (InternetSync.run(node)) {
-          host.relay?.notifyDataChanged()
-          if (!VlHostPlugin.inForeground) Notifier.newMessage(applicationContext)
+        } else {
+          val before = Notifier.audibleUnread(node)
+          if (InternetSync.run(node)) {
+            host.relay?.notifyDataChanged()
+            // Only for new messages outside muted chats.
+            if (!VlHostPlugin.inForeground && Notifier.audibleUnread(node) > before) {
+              Notifier.newMessage(applicationContext, node)
+            }
+          }
         }
       } catch (e: Exception) {
         retry = true // offline or the mailbox is asleep: Android retries with backoff

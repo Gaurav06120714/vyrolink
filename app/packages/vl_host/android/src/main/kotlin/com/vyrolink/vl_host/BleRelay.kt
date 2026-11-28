@@ -366,10 +366,11 @@ internal class BleRelay(
     // ADR-029: a paired contact came into range. Says nobody's name.
     val arrived = runCatching { node()?.takeNearbyArrivals() ?: 0u }.getOrDefault(0u)
     if (arrived > 0u && !VlHostPlugin.inForeground) Notifier.contactNearby(context)
-    val unread = runCatching { node()?.conversationSummaries()?.sumOf { it.unread.toInt() } }.getOrNull() ?: return
+    // Muted chats do not count, so a message there never notifies.
+    val unread = runCatching { node()?.let(Notifier::audibleUnread) }.getOrNull() ?: return
     val before = lastUnread
     lastUnread = unread
-    if (before != null && unread > before && !VlHostPlugin.inForeground) Notifier.newMessage(context)
+    if (before != null && unread > before && !VlHostPlugin.inForeground) Notifier.newMessage(context, node())
   }
 
   // Central role

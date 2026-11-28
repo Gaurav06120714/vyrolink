@@ -43,15 +43,21 @@ class _GroupScreenState extends State<GroupScreen> {
   bool _loaded = false;
   VlFailure? _error;
 
+  /// The chat that was open before this one; this group's messages do not pop up while it is open.
+  String? _previousOpen;
+
   @override
   void initState() {
     super.initState();
+    _previousOpen = _s.openChat.value;
+    _s.openChat.value = idKey(widget.groupId);
     _s.changes.addListener(_load);
     _load();
   }
 
   @override
   void dispose() {
+    if (_s.openChat.value == idKey(widget.groupId)) _s.openChat.value = _previousOpen;
     _s.changes.removeListener(_load);
     _text.dispose();
     _focus.dispose();
@@ -289,6 +295,7 @@ class _GroupScreenState extends State<GroupScreen> {
               controller: _text,
               focusNode: _focus,
               maxBytes: _s.startup.maxTextBytes,
+              quickReplies: _s.quickReplies.value,
               onSend: _send,
               hint: 'Message $name',
               context: _replyTo == null

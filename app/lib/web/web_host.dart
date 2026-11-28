@@ -572,7 +572,15 @@ class WebHost extends VlHostApi {
   }
 
   @override
-  Future<PermissionState> requestNotificationPermission() async => PermissionState.denied;
+  Future<PermissionState> requestNotificationPermission() async {
+    if (!globalContext.has('Notification')) return PermissionState.restricted;
+    return switch ((await web.Notification.requestPermission().toDart).toDart) {
+      'granted' => PermissionState.granted,
+      'denied' => PermissionState.denied,
+      _ => PermissionState.notDetermined,
+    };
+  }
+
   @override
   Future<void> openAppSettings() async {}
 

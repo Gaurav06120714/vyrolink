@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' show ThemeMode;
@@ -34,6 +35,23 @@ class AppServices implements VlEventsApi {
 
   /// Chats moved out of the main list (still receive messages).
   final archivedChats = ValueNotifier<Set<String>>(const {});
+
+  /// Size of message text in chats, on top of the phone's own text size.
+  final chatTextScale = ValueNotifier<double>(1);
+
+  /// Saved phrases offered when a message starts with "/".
+  final quickReplies = ValueNotifier<List<String>>(const []);
+
+  /// Chats that never alert: no pop-up in the app and no notification.
+  /// The phone hosts read the same setting ([mutedChatsKey]).
+  final mutedChats = ValueNotifier<Set<String>>(const {});
+
+  /// Off by default: notifications say only "You have a new message".
+  /// On: they show who wrote and what (the hosts read [notifyPreviewKey]).
+  final notifyPreview = ValueNotifier<bool>(false);
+
+  /// [idKey] of the chat on screen, so its own messages do not pop up.
+  final openChat = ValueNotifier<String?>(null);
 
   /// Contact [idKey] → unix seconds last seen in Bluetooth range (ADR-029).
   /// Refreshed with the network status; the hosts keep it in memory only.
@@ -125,6 +143,25 @@ class AppServices implements VlEventsApi {
     themeMode.value = ThemeMode.values.where((m) => m.name == theme).firstOrNull ?? ThemeMode.system;
     pinnedChats.value = await _keys(pinnedChatsKey);
     archivedChats.value = await _keys(archivedChatsKey);
+    mutedChats.value = await _keys(mutedChatsKey);
+    notifyPreview.value = await call((api) => api.setting(notifyPreviewKey)) == '1';
+    chatTextScale.value = double.tryParse(await call((api) => api.setting(chatTextKey)) ?? '') ?? 1;
+    final replies = await call((api) => api.setting(quickRepliesKey));
+    try {
+      quickReplies.value = replies == null ? const [] : List<String>.from(jsonDecode(replies) as List);
+    } on Object {
+      quickReplies.value = const []; // Unreadable: start again rather than fail startup.
+    }
+  }
+
+  Future<void> setChatTextScale(double scale) async {
+    chatTextScale.value = scale;
+    await call((api) => api.setSetting(chatTextKey, scale == 1 ? null : '$scale'));
+  }
+
+  Future<void> setQuickReplies(List<String> replies) async {
+    quickReplies.value = List.unmodifiable(replies);
+    await call((api) => api.setSetting(quickRepliesKey, replies.isEmpty ? null : jsonEncode(replies)));
   }
 
   Future<Set<String>> _keys(String setting) async => {
@@ -137,6 +174,13 @@ class AppServices implements VlEventsApi {
   }
 
   Future<void> togglePinned(String key) => _toggle(pinnedChats, pinnedChatsKey, key);
+
+  Future<void> toggleMuted(String key) => _toggle(mutedChats, mutedChatsKey, key);
+
+  Future<void> setNotifyPreview(bool on) async {
+    notifyPreview.value = on;
+    await call((api) => api.setSetting(notifyPreviewKey, on ? '1' : null));
+  }
 
   /// Archiving a chat also unpins it.
   Future<void> toggleArchived(String key) async {
@@ -160,6 +204,12 @@ class AppServices implements VlEventsApi {
   static const themeKey = 'ui.theme';
   static const pinnedChatsKey = 'chats.pinned';
   static const archivedChatsKey = 'chats.archived';
+  static const chatTextKey = 'ui.chat_text';
+  static const quickRepliesKey = 'chat.quick_replies';
+
+  /// Read by NodeHost.kt / NodeHost.swift too: keep the names in step.
+  static const mutedChatsKey = 'chats.muted';
+  static const notifyPreviewKey = 'notify.preview';
 }
 
 class AppScope extends InheritedWidget {

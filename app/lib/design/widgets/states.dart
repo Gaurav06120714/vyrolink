@@ -188,17 +188,32 @@ void showMessage(BuildContext context, String text) {
 /// Asks for a short name. The dialog owns its text controller, so it is
 /// disposed only after the dialog has finished closing; disposing it right
 /// after `showDialog` returns breaks the closing animation.
-Future<String?> askName(BuildContext context, {required String title, required String initial, String? note}) =>
-    showAdaptiveDialog<String>(
-      context: context,
-      builder: (_) => _NameDialog(title: title, initial: initial, note: note),
-    );
+/// [maxLength] and [sentences] let it take a short phrase instead.
+Future<String?> askName(
+  BuildContext context, {
+  required String title,
+  required String initial,
+  String? note,
+  int maxLength = 32,
+  bool sentences = false,
+}) => showAdaptiveDialog<String>(
+  context: context,
+  builder: (_) => _NameDialog(title: title, initial: initial, note: note, maxLength: maxLength, sentences: sentences),
+);
 
 class _NameDialog extends StatefulWidget {
-  const _NameDialog({required this.title, required this.initial, this.note});
+  const _NameDialog({
+    required this.title,
+    required this.initial,
+    this.note,
+    required this.maxLength,
+    required this.sentences,
+  });
   final String title;
   final String initial;
   final String? note;
+  final int maxLength;
+  final bool sentences;
 
   @override
   State<_NameDialog> createState() => _NameDialogState();
@@ -220,7 +235,14 @@ class _NameDialogState extends State<_NameDialog> {
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          TextField(controller: _text, autofocus: true, maxLength: 32, textCapitalization: TextCapitalization.words),
+          TextField(
+            controller: _text,
+            autofocus: true,
+            maxLength: widget.maxLength,
+            minLines: 1,
+            maxLines: widget.sentences ? 4 : 1,
+            textCapitalization: widget.sentences ? TextCapitalization.sentences : TextCapitalization.words,
+          ),
           if (widget.note != null) Text(widget.note!, style: Theme.of(context).textTheme.bodySmall),
         ],
       ),

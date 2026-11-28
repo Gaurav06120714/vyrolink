@@ -28,6 +28,7 @@ class Composer extends StatefulWidget {
     this.hint = 'Message',
     this.sendLabel = 'Send',
     this.onAttach,
+    this.quickReplies = const [],
   });
 
   final TextEditingController controller;
@@ -41,6 +42,9 @@ class Composer extends StatefulWidget {
 
   /// Shows an attach button when set.
   final VoidCallback? onAttach;
+
+  /// Saved phrases: typing "/" lists the ones that match what follows it.
+  final List<String> quickReplies;
 
   @override
   State<Composer> createState() => _ComposerState();
@@ -100,6 +104,10 @@ class _ComposerState extends State<Composer> {
     final over = left < 0;
     final canSend = text.trim().isNotEmpty && !over && !_sending;
     final ctx = widget.context;
+    final query = text.startsWith('/') && !text.contains('\n') ? text.substring(1).toLowerCase() : null;
+    final matches = query == null
+        ? const <String>[]
+        : widget.quickReplies.where((r) => r.toLowerCase().contains(query)).take(4).toList();
 
     return Material(
       color: c.surface,
@@ -109,6 +117,24 @@ class _ComposerState extends State<Composer> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Divider(height: 1, color: c.divider),
+            for (final r in matches)
+              ListTile(
+                dense: true,
+                leading: Icon(Icons.bolt_rounded, size: 20, color: c.accent),
+                title: Text(r, maxLines: 2, overflow: TextOverflow.ellipsis),
+                onTap: () {
+                  widget.controller.value = TextEditingValue(
+                    text: r,
+                    selection: TextSelection.collapsed(offset: r.length),
+                  );
+                  widget.focusNode?.requestFocus();
+                },
+              ),
+            if (text == '/' && widget.quickReplies.isEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, 0),
+                child: Text('Save quick replies in Settings, then type / to use them.', style: t.bodySmall),
+              ),
             if (ctx != null)
               Padding(
                 padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.xs, 0),

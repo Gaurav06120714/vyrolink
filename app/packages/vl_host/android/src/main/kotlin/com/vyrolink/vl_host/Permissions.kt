@@ -13,6 +13,7 @@ import android.os.Build
 import android.provider.Settings
 import io.flutter.plugin.common.PluginRegistry
 import kotlin.coroutines.resume
+import uniffi.vl_ffi.VlNode
 import kotlinx.coroutines.suspendCancellableCoroutine
 
 /**
@@ -90,18 +91,61 @@ internal class Permissions(private val context: Context) : PluginRegistry.Reques
   }
 }
 
-/** A generic notification; never the sender or the text (Doc 16 §11 default). */
+/**
+ * Message notifications. Generic by default, never the sender or the text
+ * (Doc 16 §11). The person can turn on names and text in Settings; the lock
+ * screen still shows only the generic line. Muted chats never notify.
+ */
 internal object Notifier {
   private const val CHANNEL = "messages"
   private const val ID = 1
   private const val NEARBY_ID = 3
+  private const val GENERIC = "You have a new message."
 
-  fun newMessage(context: Context) = post(context, ID, "You have a new message.")
+  // Written by the app (services.dart): keep the keys in step.
+  private const val MUTED = "chats.muted"
+  private const val PREVIEW = "notify.preview"
+
+  /** Unread messages in chats that are not muted: notify when this rises. */
+  fun audibleUnread(node: VlNode): Int {
+    val muted = mutedKeys(node)
+    return node.conversationSummaries().filter { hex(it.contact.contactId) !in muted }.sumOf { it.unread.toInt() }
+  }
+
+  fun newMessage(context: Context, node: VlNode?) {
+    val preview = node?.let { runCatching { preview(it) }.getOrNull() }
+    post(context, ID, preview?.first ?: "VYRO LINK", preview?.second ?: GENERIC)
+  }
 
   /** ADR-029: never names the contact. */
-  fun contactNearby(context: Context) = post(context, NEARBY_ID, "A contact is nearby.")
+  fun contactNearby(context: Context) = post(context, NEARBY_ID, "VYRO LINK", "A contact is nearby.")
 
-  private fun post(context: Context, id: Int, text: String) {
+  /** Who wrote and what, from the newest unread chat, if the person asked for it. Never a location. */
+  private fun preview(node: VlNode): Pair<String, String>? {
+    if (node.setting(PREVIEW) != "1") return null
+    val muted = mutedKeys(node)
+    val chat = node.conversationSummaries()
+      .filter { it.unread > 0u && hex(it.contact.contactId) !in muted }
+      .maxByOrNull { it.last?.createdAtSecs ?: 0L } ?: return null
+    val m = chat.last?.takeIf { !it.outgoing && !it.deleted } ?: return null
+    val poll = m.poll
+    val att = m.attachment
+    val text = when {
+      m.location != null -> "Shared a location"
+      poll != null -> "Poll: ${poll.question}"
+      att != null && m.body.isEmpty() -> if (att.kind.toInt() == 1) "Photo" else "File"
+      else -> m.body
+    }
+    return chat.contact.displayName to text.take(200)
+  }
+
+  private fun mutedKeys(node: VlNode): Set<String> =
+    node.setting(MUTED)?.split(',')?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()
+
+  /** The same lowercase hex as `idKey` in the app. */
+  internal fun hex(id: ByteArray) = id.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+  private fun post(context: Context, id: Int, title: String, text: String) {
     if (Build.VERSION.SDK_INT >= 33 &&
       context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
     ) return
@@ -111,13 +155,16 @@ internal object Notifier {
     val tap = launch?.let {
       android.app.PendingIntent.getActivity(context, 0, it, android.app.PendingIntent.FLAG_IMMUTABLE)
     }
-    val n = Notification.Builder(context, CHANNEL)
+    fun build(t: String, body: String) = Notification.Builder(context, CHANNEL)
       .setSmallIcon(android.R.drawable.stat_notify_chat)
-      .setContentTitle("VYRO LINK")
-      .setContentText(text)
-      .setVisibility(Notification.VISIBILITY_PRIVATE)
+      .setContentTitle(t)
+      .setContentText(body)
       .setAutoCancel(true)
       .apply { tap?.let { setContentIntent(it) } }
+    val n = build(title, text)
+      .setVisibility(Notification.VISIBILITY_PRIVATE)
+      // What a locked screen shows instead: never the name or the text.
+      .setPublicVersion(build("VYRO LINK", GENERIC).build())
       .build()
     nm.notify(id, n)
   }

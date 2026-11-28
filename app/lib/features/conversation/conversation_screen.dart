@@ -71,10 +71,20 @@ class _ConversationScreenState extends State<ConversationScreen> with WidgetsBin
   String? _highlight;
   Timer? _highlightTimer;
 
+  /// The oldest message that was unread when the chat opened, and how many
+  /// were unread: a "New messages" line sits above it until the chat closes.
+  Message? _firstNew;
+  int _newCount = 0;
+
+  /// The chat that was open before this one (a chat opened from another).
+  String? _previousOpen;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _previousOpen = _s.openChat.value;
+    _s.openChat.value = idKey(widget.contactId);
     _s.changes.addListener(_reload);
     _scroll.addListener(() {
       final show = _scroll.hasClients && _scroll.offset > 400;
@@ -84,13 +94,20 @@ class _ConversationScreenState extends State<ConversationScreen> with WidgetsBin
     _restoreDraft();
     final target = widget.jumpTo;
     _reload().then((_) {
-      if (target != null && mounted) _jump(target);
+      if (!mounted) return;
+      if (target != null) {
+        _jump(target);
+      } else if (_firstNew != null && _newCount > 5) {
+        // ponytail: "more than 5" stands in for "off screen"; measure the list if it misjudges.
+        _jump(_firstNew!.messageId, flash: false);
+      }
     });
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    if (_s.openChat.value == idKey(widget.contactId)) _s.openChat.value = _previousOpen;
     _s.changes.removeListener(_reload);
     _draftTimer?.cancel();
     _highlightTimer?.cancel();
@@ -153,7 +170,7 @@ class _ConversationScreenState extends State<ConversationScreen> with WidgetsBin
   /// Scrolls to a message and flashes it, loading older pages until it is
   /// in the list. The list is lazy, so it walks up from the newest message
   /// until the message is built, then centres it.
-  Future<void> _jump(Uint8List messageId) async {
+  Future<void> _jump(Uint8List messageId, {bool flash = true}) async {
     final key = idKey(messageId);
     bool have() => _messages.any((m) => idKey(m.messageId) == key);
     // ponytail: pages of 500 until found; a host "position of message" call would make this one step.
@@ -183,7 +200,7 @@ class _ConversationScreenState extends State<ConversationScreen> with WidgetsBin
       _scroll.jumpTo(math.min(p.pixels + p.viewportDimension * 0.8, p.maxScrollExtent));
       await WidgetsBinding.instance.endOfFrame;
     }
-    if (!mounted) return;
+    if (!mounted || !flash) return;
     setState(() => _highlight = key);
     _highlightTimer?.cancel();
     _highlightTimer = Timer(const Duration(milliseconds: 1600), () {
@@ -217,7 +234,20 @@ class _ConversationScreenState extends State<ConversationScreen> with WidgetsBin
           : contact == null
           ? 0
           : await _s.call((api) => api.disappearingTimer(widget.contactId));
+      // First load only, before it marks them read: where the new messages start.
+      final unread = _loaded || contact == null
+          ? 0
+          : (await _s.call((api) => api.conversationSummaries()))
+                    .where((c) => idKey(c.contact.contactId) == idKey(widget.contactId))
+                    .firstOrNull
+                    ?.unread ??
+                0;
       if (!mounted) return;
+      if (unread > 0) {
+        final incoming = messages.where((m) => !m.outgoing && !m.deleted).take(unread).toList();
+        _firstNew = incoming.lastOrNull;
+        _newCount = unread;
+      }
       setState(() {
         _contact = contact;
         _messages = messages;
@@ -523,17 +553,24 @@ class _ConversationScreenState extends State<ConversationScreen> with WidgetsBin
                       ),
                       'export' => _exportChat(),
                       'clear' => _clearChat(),
+                      'mute' => _s.toggleMuted(idKey(widget.contactId)),
                       _ => Routes.contact(context, widget.contactId),
                     },
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(value: 'search', child: Text('Search in chat')),
-                      PopupMenuItem(value: 'timer', child: Text('Disappearing messages')),
-                      PopupMenuItem(value: 'pinned', child: Text('Pinned messages')),
-                      PopupMenuItem(value: 'starred', child: Text('Starred messages')),
-                      PopupMenuItem(value: 'media', child: Text('Media and files')),
-                      PopupMenuItem(value: 'export', child: Text('Export chat')),
-                      PopupMenuItem(value: 'clear', child: Text('Clear chat')),
-                      PopupMenuItem(value: 'contact', child: Text('Contact details')),
+                    itemBuilder: (_) => [
+                      const PopupMenuItem(value: 'search', child: Text('Search in chat')),
+                      PopupMenuItem(
+                        value: 'mute',
+                        child: Text(
+                          _s.mutedChats.value.contains(idKey(widget.contactId)) ? 'Unmute' : 'Mute notifications',
+                        ),
+                      ),
+                      const PopupMenuItem(value: 'timer', child: Text('Disappearing messages')),
+                      const PopupMenuItem(value: 'pinned', child: Text('Pinned messages')),
+                      const PopupMenuItem(value: 'starred', child: Text('Starred messages')),
+                      const PopupMenuItem(value: 'media', child: Text('Media and files')),
+                      const PopupMenuItem(value: 'export', child: Text('Export chat')),
+                      const PopupMenuItem(value: 'clear', child: Text('Clear chat')),
+                      const PopupMenuItem(value: 'contact', child: Text('Contact details')),
                     ],
                   ),
                 ],
@@ -570,6 +607,8 @@ class _ConversationScreenState extends State<ConversationScreen> with WidgetsBin
                           keyFor: (k) => _keys.putIfAbsent(k, GlobalKey.new),
                           highlight: _highlight,
                           onJump: _jump,
+                          newFrom: _firstNew == null ? null : idKey(_firstNew!.messageId),
+                          newCount: _newCount,
                           header: _messages.length < _limit ? _FirstNotice(name: name) : null,
                         ),
                         PositionedDirectional(
@@ -624,6 +663,7 @@ class _ConversationScreenState extends State<ConversationScreen> with WidgetsBin
                 controller: _text,
                 focusNode: _focus,
                 maxBytes: _s.startup.maxTextBytes,
+                quickReplies: _s.quickReplies.value,
                 onSend: _send,
                 context: _editing != null
                     ? ComposerContext(icon: Icons.edit_rounded, title: 'Editing', text: _editing!.body)
