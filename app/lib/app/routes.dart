@@ -27,8 +27,11 @@ abstract final class Routes {
     ),
   );
 
-  static Future<void> conversation(BuildContext context, Contact contact) =>
-      _push(context, '/chat', ConversationScreen(contactId: contact.contactId, initialName: contact.displayName));
+  static Future<void> conversation(BuildContext context, Contact contact, {Uint8List? jumpTo}) => _push(
+    context,
+    '/chat',
+    ConversationScreen(contactId: contact.contactId, initialName: contact.displayName, jumpTo: jumpTo),
+  );
 
   static Future<void> contact(BuildContext context, Uint8List contactId) =>
       _push(context, '/contact', ContactScreen(contactId: contactId));

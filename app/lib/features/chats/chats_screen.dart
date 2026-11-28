@@ -17,18 +17,24 @@ import '../home/home_shell.dart';
 
 /// One row of the chat list: a contact conversation or a group.
 class ChatEntry {
-  ChatEntry.direct(ConversationSummary this.direct) : group = null, groupLast = null;
-  ChatEntry.group(Group this.group, this.groupLast) : direct = null;
+  ChatEntry.direct(ConversationSummary this.direct, [this.draft]) : group = null, groupLast = null;
+  ChatEntry.group(Group this.group, this.groupLast) : direct = null, draft = null;
 
   final ConversationSummary? direct;
   final Group? group;
   final GroupMessage? groupLast;
 
+  /// Unsent text typed in this chat, if any.
+  final String? draft;
+
   int? get lastAt => direct?.last?.createdAtSecs ?? groupLast?.createdAtSecs;
 }
 
 Future<List<ChatEntry>> loadChats(VlHostApi api) async {
-  final entries = [for (final d in await api.conversationSummaries()) ChatEntry.direct(d)];
+  final entries = [
+    for (final d in await api.conversationSummaries())
+      ChatEntry.direct(d, (await api.draft(d.contact.contactId))?.trim()),
+  ];
   for (final g in await api.groups()) {
     final last = await api.groupMessages(g.groupId, 1);
     entries.add(ChatEntry.group(g, last.isEmpty ? null : last.first));
@@ -338,13 +344,14 @@ class _ChatRow extends StatelessWidget {
       }
     }
 
+    final draft = entry.draft ?? '';
     final label = [
       name,
       if (pinned) 'pinned',
       if (d?.contact.blocked ?? false) 'blocked',
       if (near) 'nearby',
       if (unread > 0) '$unread unread',
-      preview,
+      if (draft.isNotEmpty) 'Draft: $draft' else preview,
       if (glyph != null) DeliveryInfo.of(glyph).label,
       if (entry.lastAt != null) shortStamp(context, entry.lastAt!),
     ].join(', ');
@@ -400,7 +407,7 @@ class _ChatRow extends StatelessWidget {
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        if (glyph != null) ...[
+                        if (glyph != null && draft.isEmpty) ...[
                           Padding(
                             padding: const EdgeInsets.only(top: 3),
                             child: DeliveryGlyph(state: glyph, size: 15),
@@ -408,12 +415,30 @@ class _ChatRow extends StatelessWidget {
                           const SizedBox(width: Space.xs),
                         ],
                         Expanded(
-                          child: Text(
-                            preview,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: t.bodyMedium!.copyWith(color: c.text2, fontStyle: muted ? FontStyle.italic : null),
-                          ),
+                          child: draft.isNotEmpty
+                              ? Text.rich(
+                                  TextSpan(
+                                    children: [
+                                      TextSpan(
+                                        text: 'Draft: ',
+                                        style: TextStyle(color: c.accent, fontWeight: FontWeight.w600),
+                                      ),
+                                      TextSpan(text: draft),
+                                    ],
+                                  ),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: t.bodyMedium!.copyWith(color: c.text2),
+                                )
+                              : Text(
+                                  preview,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: t.bodyMedium!.copyWith(
+                                    color: c.text2,
+                                    fontStyle: muted ? FontStyle.italic : null,
+                                  ),
+                                ),
                         ),
                         if (unread > 0) ...[
                           const SizedBox(width: Space.s),

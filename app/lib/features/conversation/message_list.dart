@@ -100,6 +100,9 @@ class MessageList extends StatelessWidget {
     this.controller,
     this.onNearTop,
     this.header,
+    this.keyFor,
+    this.highlight,
+    this.onJump,
   });
 
   /// Newest first.
@@ -122,8 +125,18 @@ class MessageList extends StatelessWidget {
   /// Shown above the oldest message (e.g. the first-message notice).
   final Widget? header;
 
+  /// A key per message so the screen can scroll one into view.
+  final GlobalKey Function(String key)? keyFor;
+
+  /// The message just jumped to; it flashes briefly.
+  final String? highlight;
+
+  /// Tap a reply quote: go to the message it quotes.
+  final void Function(Uint8List messageId)? onJump;
+
   @override
   Widget build(BuildContext context) {
+    final c = VlColors.of(context);
     final byId = {for (final m in items) m.key: m};
     final newestOutgoing = items.where((m) => m.outgoing && !m.deleted).firstOrNull?.key;
     return NotificationListener<ScrollNotification>(
@@ -149,8 +162,14 @@ class MessageList extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (newDay) _DaySeparator(label: dayLabel(context, day)),
-              Padding(
+              AnimatedContainer(
+                key: keyFor?.call(m.key),
+                duration: Motion.nav,
                 padding: EdgeInsets.only(top: joinsOlder ? 2 : Space.m),
+                decoration: BoxDecoration(
+                  color: c.accent.withValues(alpha: highlight == m.key ? 0.18 : 0),
+                  borderRadius: BorderRadius.circular(Radii.card),
+                ),
                 child: Bubble(
                   data: m,
                   quoted: m.replyTo == null ? null : byId[idKey(m.replyTo!)],
@@ -164,6 +183,7 @@ class MessageList extends StatelessWidget {
                   onQuickReact: onQuickReact == null || m.deleted || onTap != null ? null : () => onQuickReact!(m),
                   onTap: onTap == null ? null : () => onTap!(m),
                   selected: selected.contains(m.key),
+                  onQuoteTap: onJump == null || m.replyTo == null || onTap != null ? null : () => onJump!(m.replyTo!),
                 ),
               ),
             ],
@@ -219,6 +239,7 @@ class Bubble extends StatelessWidget {
     this.onQuickReact,
     this.onTap,
     this.selected = false,
+    this.onQuoteTap,
   });
 
   final BubbleData data;
@@ -231,6 +252,7 @@ class Bubble extends StatelessWidget {
   /// Set only in selection mode.
   final VoidCallback? onTap;
   final bool selected;
+  final VoidCallback? onQuoteTap;
 
   @override
   Widget build(BuildContext context) {
@@ -343,7 +365,8 @@ class Bubble extends StatelessWidget {
                                   ],
                                 ),
                               ),
-                            if (hasQuote && !data.deleted) _Quote(quoted: quoted, onBubble: out),
+                            if (hasQuote && !data.deleted)
+                              _Quote(quoted: quoted, onBubble: out, onTap: quoted == null ? null : onQuoteTap),
                             if (att != null) AttachmentView(messageId: data.id, info: att, onBubble: out),
                             if (data.location != null && !data.deleted)
                               LocationCard(info: data.location!, onBubble: out, label: data.author ?? 'Shared location')
@@ -572,9 +595,10 @@ class _HoverActionsState extends State<_HoverActions> {
 }
 
 class _Quote extends StatelessWidget {
-  const _Quote({required this.quoted, required this.onBubble});
+  const _Quote({required this.quoted, required this.onBubble, this.onTap});
   final BubbleData? quoted;
   final bool onBubble;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -584,7 +608,7 @@ class _Quote extends StatelessWidget {
     final q = quoted;
     final who = q == null ? '' : (q.outgoing ? 'You' : (q.author ?? 'Them'));
     final text = q == null ? 'Original message not on this phone' : (q.deleted ? 'Deleted message' : q.body);
-    return Container(
+    final quote = Container(
       margin: const EdgeInsets.only(bottom: Space.xs, top: 2),
       padding: const EdgeInsets.fromLTRB(Space.s, Space.xs, Space.s, Space.xs),
       decoration: BoxDecoration(
@@ -608,6 +632,12 @@ class _Quote extends StatelessWidget {
           ),
         ],
       ),
+    );
+    if (onTap == null) return quote;
+    return Semantics(
+      button: true,
+      hint: 'Go to the original message',
+      child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: onTap, child: quote),
     );
   }
 }

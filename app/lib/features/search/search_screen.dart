@@ -73,7 +73,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
   void _open(Message m) {
     final c = _contacts[idKey(m.contactId)];
-    if (c != null) Routes.conversation(context, c);
+    if (c != null) Routes.conversation(context, c, jumpTo: m.messageId);
   }
 
   @override

@@ -13,23 +13,23 @@ class Serial {
   Serial(this.task);
 
   final Future<void> Function() task;
-  bool _running = false;
+  Future<void>? _current;
   bool _again = false;
 
-  Future<void> run() async {
-    if (_running) {
+  /// Completes once the data is fresh: after the rerun, if one was queued.
+  Future<void> run() {
+    if (_current != null) {
       _again = true;
-      return;
+      return _current!;
     }
-    _running = true;
-    try {
-      do {
-        _again = false;
-        await task();
-      } while (_again);
-    } finally {
-      _running = false;
-    }
+    return _current = _loop().whenComplete(() => _current = null);
+  }
+
+  Future<void> _loop() async {
+    do {
+      _again = false;
+      await task();
+    } while (_again);
   }
 }
 

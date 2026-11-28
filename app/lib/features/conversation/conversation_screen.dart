@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -25,10 +27,13 @@ part 'conversation_sheets.dart';
 
 /// Doc 16 screen 7: one-to-one conversation.
 class ConversationScreen extends StatefulWidget {
-  const ConversationScreen({super.key, required this.contactId, required this.initialName});
+  const ConversationScreen({super.key, required this.contactId, required this.initialName, this.jumpTo});
 
   final Uint8List contactId;
   final String initialName;
+
+  /// Open scrolled to this message (from search), highlighted.
+  final Uint8List? jumpTo;
 
   @override
   State<ConversationScreen> createState() => _ConversationScreenState();
@@ -61,6 +66,11 @@ class _ConversationScreenState extends State<ConversationScreen> with WidgetsBin
   Timer? _draftTimer;
   bool _showJump = false;
 
+  /// Jump to a message: a key per message on screen, and the one to flash.
+  final _keys = <String, GlobalKey>{};
+  String? _highlight;
+  Timer? _highlightTimer;
+
   @override
   void initState() {
     super.initState();
@@ -72,7 +82,10 @@ class _ConversationScreenState extends State<ConversationScreen> with WidgetsBin
     });
     _text.addListener(_scheduleDraft);
     _restoreDraft();
-    _reload();
+    final target = widget.jumpTo;
+    _reload().then((_) {
+      if (target != null && mounted) _jump(target);
+    });
   }
 
   @override
@@ -80,7 +93,13 @@ class _ConversationScreenState extends State<ConversationScreen> with WidgetsBin
     WidgetsBinding.instance.removeObserver(this);
     _s.changes.removeListener(_reload);
     _draftTimer?.cancel();
-    if (_editing == null) _saveDraft();
+    _highlightTimer?.cancel();
+    // The chat list shows drafts: save the last one and refresh it if it changed.
+    final saved = _editing == null ? _saveDraft() : Future<void>.value();
+    if (_draftChanged) {
+      final s = _s;
+      saved.then((_) => s.bump());
+    }
     _text.dispose();
     _focus.dispose();
     _scroll.dispose();
@@ -92,10 +111,14 @@ class _ConversationScreenState extends State<ConversationScreen> with WidgetsBin
     if (state == AppLifecycleState.resumed) _reload();
   }
 
+  /// What the host holds as this chat's draft, to skip saves that change nothing.
+  String _storedDraft = '';
+  bool _draftChanged = false;
+
   Future<void> _restoreDraft() async {
     try {
       final d = await _s.call((api) => api.draft(widget.contactId));
-      if (d != null && _text.text.isEmpty && mounted) _text.text = d;
+      if (d != null && _text.text.isEmpty && mounted) _text.text = _storedDraft = d;
     } on VlFailure {
       // A missing draft is not worth an error.
     }
@@ -107,16 +130,65 @@ class _ConversationScreenState extends State<ConversationScreen> with WidgetsBin
     _draftTimer = Timer(const Duration(milliseconds: 700), _saveDraft);
   }
 
-  void _saveDraft() {
-    _s.call((api) => api.saveDraft(widget.contactId, _text.text)).ignore();
+  Future<void> _saveDraft() async {
+    final text = _text.text;
+    if (text == _storedDraft) return;
+    _storedDraft = text;
+    _draftChanged = true;
+    try {
+      await _s.call((api) => api.saveDraft(widget.contactId, text));
+    } on VlFailure {
+      // Drafts are best effort.
+    }
   }
 
   late final _load = Serial(_fetch).run;
 
   /// A full reload: data changed, the screen opened or the app came back.
-  void _reload() {
+  Future<void> _reload() {
     _pageOnly = false;
-    _load();
+    return _load();
+  }
+
+  /// Scrolls to a message and flashes it, loading older pages until it is
+  /// in the list. The list is lazy, so it walks up from the newest message
+  /// until the message is built, then centres it.
+  Future<void> _jump(Uint8List messageId) async {
+    final key = idKey(messageId);
+    bool have() => _messages.any((m) => idKey(m.messageId) == key);
+    // ponytail: pages of 500 until found; a host "position of message" call would make this one step.
+    while (!have() && _messages.length >= _limit && mounted) {
+      _limit += 500;
+      _pageOnly = true;
+      await _load();
+    }
+    if (!mounted) return;
+    if (!have()) {
+      showMessage(context, 'That message is no longer in this chat.');
+      return;
+    }
+    setState(_picked.clear);
+    await WidgetsBinding.instance.endOfFrame;
+    if (!_scroll.hasClients) return;
+    _scroll.jumpTo(0);
+    for (var i = 0; i < 400 && mounted; i++) {
+      final ctx = _keys[key]?.currentContext;
+      if (ctx != null) {
+        if (!ctx.mounted) break;
+        await Scrollable.ensureVisible(ctx, alignment: 0.5, duration: Motion.nav, curve: Curves.easeOutCubic);
+        break;
+      }
+      final p = _scroll.position;
+      if (p.pixels >= p.maxScrollExtent) break;
+      _scroll.jumpTo(math.min(p.pixels + p.viewportDimension * 0.8, p.maxScrollExtent));
+      await WidgetsBinding.instance.endOfFrame;
+    }
+    if (!mounted) return;
+    setState(() => _highlight = key);
+    _highlightTimer?.cancel();
+    _highlightTimer = Timer(const Duration(milliseconds: 1600), () {
+      if (mounted) setState(() => _highlight = null);
+    });
   }
 
   Future<void> _fetch() async {
@@ -182,6 +254,8 @@ class _ConversationScreenState extends State<ConversationScreen> with WidgetsBin
       } else {
         await _s.mutate((api) => api.sendMessage(widget.contactId, text, _replyTo?.messageId, false));
         _draftTimer?.cancel();
+        _storedDraft = '';
+        _draftChanged = true;
         _s.call((api) => api.saveDraft(widget.contactId, '')).ignore();
       }
       setState(() {
@@ -379,7 +453,9 @@ class _ConversationScreenState extends State<ConversationScreen> with WidgetsBin
     final items = [for (final m in _messages) BubbleData.fromMessage(m, _reactions[idKey(m.messageId)] ?? const [])];
 
     // Messages deleted elsewhere drop out of the selection.
-    _picked.retainWhere((k) => items.any((b) => b.key == k));
+    final live = {for (final b in items) b.key};
+    _picked.retainWhere(live.contains);
+    _keys.removeWhere((k, _) => !live.contains(k));
     final selecting = _picked.isNotEmpty;
 
     return PopScope(
@@ -445,6 +521,8 @@ class _ConversationScreenState extends State<ConversationScreen> with WidgetsBin
                           builder: (_) => MediaScreen(contactId: widget.contactId, name: name),
                         ),
                       ),
+                      'export' => _exportChat(),
+                      'clear' => _clearChat(),
                       _ => Routes.contact(context, widget.contactId),
                     },
                     itemBuilder: (_) => const [
@@ -453,6 +531,8 @@ class _ConversationScreenState extends State<ConversationScreen> with WidgetsBin
                       PopupMenuItem(value: 'pinned', child: Text('Pinned messages')),
                       PopupMenuItem(value: 'starred', child: Text('Starred messages')),
                       PopupMenuItem(value: 'media', child: Text('Media and files')),
+                      PopupMenuItem(value: 'export', child: Text('Export chat')),
+                      PopupMenuItem(value: 'clear', child: Text('Clear chat')),
                       PopupMenuItem(value: 'contact', child: Text('Contact details')),
                     ],
                   ),
@@ -487,6 +567,9 @@ class _ConversationScreenState extends State<ConversationScreen> with WidgetsBin
                           },
                           onQuickReact: _quickReact,
                           onNearTop: _loadMore,
+                          keyFor: (k) => _keys.putIfAbsent(k, GlobalKey.new),
+                          highlight: _highlight,
+                          onJump: _jump,
                           header: _messages.length < _limit ? _FirstNotice(name: name) : null,
                         ),
                         PositionedDirectional(

@@ -181,6 +181,41 @@ extension _Sheets on _ConversationScreenState {
       ) ??
       false;
 
+  /// Saves the chat as plain text, after saying the file is not protected.
+  Future<void> _exportChat() async {
+    final ok = await _confirm(
+      'Export this chat?',
+      'This saves the messages as a plain text file. The file is not encrypted: anyone who opens it can read '
+          'it. Photos and files are not included.',
+      'Export',
+    );
+    if (!ok || !mounted) return;
+    try {
+      final all = await _s.call((api) => api.conversation(widget.contactId, 1000000));
+      if (!mounted) return;
+      final text = chatTranscript(_name, all.reversed, (secs) => fullStamp(context, secs));
+      await _s.call((api) => api.shareFile('VYRO LINK chat with $_name.txt', Uint8List.fromList(utf8.encode(text))));
+    } on VlFailure catch (e) {
+      if (mounted) showMessage(context, e.message);
+    }
+  }
+
+  /// Deletes every message here from this device only.
+  Future<void> _clearChat() async {
+    final ok = await _confirm(
+      'Clear this chat?',
+      'All messages are deleted from this ${kIsWeb ? 'browser' : 'phone'}. They stay on $_name\'s '
+          '${kIsWeb ? 'device' : 'phone'}. This cannot be undone.',
+      'Clear',
+    );
+    if (!ok || !mounted) return;
+    await _run((api) async {
+      for (final m in await api.conversation(widget.contactId, 1000000)) {
+        await api.deleteForMe(m.messageId);
+      }
+    }, 'Chat cleared');
+  }
+
   Future<void> _forward(Message m) async {
     final contacts = (await _s.call((api) => api.contacts())).where((c) => !c.blocked).toList();
     if (!mounted) return;
@@ -269,6 +304,10 @@ extension _Sheets on _ConversationScreenState {
                 subtitle: Text(
                   '${m.outgoing ? 'You' : _contact?.displayName ?? ''} · ${fullStamp(context, m.createdAtSecs)}',
                 ),
+                onTap: () {
+                  Navigator.pop(sheet);
+                  _jump(m.messageId);
+                },
               ),
           ],
         );
@@ -337,4 +376,23 @@ class _ReactionButton extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A chat as plain text, one message per line, oldest first. Photos and
+/// files appear by name only; a shared location is not written out.
+String chatTranscript(String name, Iterable<Message> oldestFirst, String Function(int secs) stamp) {
+  final out = StringBuffer('VYRO LINK chat with $name\n\n');
+  for (final m in oldestFirst) {
+    if (m.deleted) continue;
+    final att = m.attachment;
+    final what = [
+      if (m.forwarded) '(forwarded)',
+      if (att != null) att.kind == attachmentImage ? '[Photo: ${att.name}]' : '[File: ${att.name}]',
+      if (m.location != null) '[Shared a location]',
+      if (m.poll != null) '[Poll: ${m.poll!.question}]' else if (m.body.isNotEmpty) m.body,
+      if (m.edited) '(edited)',
+    ].join(' ');
+    out.writeln('[${stamp(m.createdAtSecs)}] ${m.outgoing ? 'You' : name}: $what');
+  }
+  return out.toString();
 }

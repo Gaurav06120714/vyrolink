@@ -12,12 +12,15 @@ void main() {
       if (runs == 1) await gate.future;
     });
     final first = s.run();
+    Future<void>? joined;
     for (var i = 0; i < 10; i++) {
-      s.run();
+      joined = s.run();
     }
     gate.complete();
-    await first;
+    // A caller that joined mid-run waits for the rerun too.
+    await joined;
     expect(runs, 2);
+    await first;
     await s.run();
     expect(runs, 3);
   });
