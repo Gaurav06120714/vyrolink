@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -185,21 +184,7 @@ class _ConversationScreenState extends State<ConversationScreen> with WidgetsBin
       return;
     }
     setState(_picked.clear);
-    await WidgetsBinding.instance.endOfFrame;
-    if (!_scroll.hasClients) return;
-    _scroll.jumpTo(0);
-    for (var i = 0; i < 400 && mounted; i++) {
-      final ctx = _keys[key]?.currentContext;
-      if (ctx != null) {
-        if (!ctx.mounted) break;
-        await Scrollable.ensureVisible(ctx, alignment: 0.5, duration: Motion.nav, curve: Curves.easeOutCubic);
-        break;
-      }
-      final p = _scroll.position;
-      if (p.pixels >= p.maxScrollExtent) break;
-      _scroll.jumpTo(math.min(p.pixels + p.viewportDimension * 0.8, p.maxScrollExtent));
-      await WidgetsBinding.instance.endOfFrame;
-    }
+    await scrollToBubble(_scroll, () => _keys[key]);
     if (!mounted || !flash) return;
     setState(() => _highlight = key);
     _highlightTimer?.cancel();

@@ -1,15 +1,21 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:vl_host/vl_host.dart';
 
 import '../../app/failure.dart';
 import '../../app/live.dart';
+import '../../app/routes.dart';
 import '../../app/services.dart';
 import '../../design/tokens.dart';
 import '../../design/widgets/avatar.dart';
 import '../../design/widgets/states.dart';
+import '../../util/format.dart';
 import '../chats/chats_screen.dart';
 import '../conversation/composer.dart';
+import '../conversation/conversation_screen.dart' show groupTranscript;
 import '../conversation/message_list.dart';
 import '../conversation/share_view.dart';
 import 'new_group_screen.dart';
@@ -36,7 +42,11 @@ class _GroupScreenState extends State<GroupScreen> {
 
   Group? _group;
   List<GroupMessage> _messages = const [];
+  List<Contact> _contacts = const [];
   Uint8List? _me;
+  final _keys = <String, GlobalKey>{};
+  String? _highlight;
+  Timer? _highlightTimer;
   GroupDelivery? _delivery;
   GroupMessage? _replyTo;
   int _limit = _page;
@@ -59,6 +69,7 @@ class _GroupScreenState extends State<GroupScreen> {
   void dispose() {
     if (_s.openChat.value == idKey(widget.groupId)) _s.openChat.value = _previousOpen;
     _s.changes.removeListener(_load);
+    _highlightTimer?.cancel();
     _text.dispose();
     _focus.dispose();
     _scroll.dispose();
@@ -78,10 +89,14 @@ class _GroupScreenState extends State<GroupScreen> {
           : await _s.call((api) => api.groupMessages(widget.groupId, _limit));
       final newestMine = messages.where((m) => m.outgoing).firstOrNull;
       final delivery = newestMine == null ? null : await _s.call((api) => api.groupDelivery(newestMine.groupMsgId));
+      final contacts = await _s.call((api) => api.contacts());
       if (!mounted) return;
+      final live = {for (final m in messages) idKey(m.groupMsgId)};
+      _keys.removeWhere((k, _) => !live.contains(k));
       setState(() {
         _group = group;
         _messages = messages;
+        _contacts = contacts;
         _delivery = delivery;
         _loaded = true;
         _error = null;
@@ -93,6 +108,74 @@ class _GroupScreenState extends State<GroupScreen> {
 
   String _author(Uint8List fp) =>
       _group?.members.where((m) => idKey(m.fingerprint) == idKey(fp)).firstOrNull?.name ?? 'Former member';
+
+  /// Scrolls to a message and flashes it, loading older pages until it is in the list.
+  Future<void> _jump(Uint8List id) async {
+    final key = idKey(id);
+    bool have() => _messages.any((m) => idKey(m.groupMsgId) == key);
+    while (!have() && _messages.length >= _limit && mounted) {
+      _limit += 500;
+      await _load();
+    }
+    if (!mounted) return;
+    if (!have()) return showMessage(context, 'That message is no longer in this group.');
+    await scrollToBubble(_scroll, () => _keys[key]);
+    if (!mounted) return;
+    setState(() => _highlight = key);
+    _highlightTimer?.cancel();
+    _highlightTimer = Timer(const Duration(milliseconds: 1600), () {
+      if (mounted) setState(() => _highlight = null);
+    });
+  }
+
+  Future<void> _search() async {
+    final all = _s.call((api) => api.groupMessages(widget.groupId, 1000000));
+    final id = await showModalBottomSheet<Uint8List>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      builder: (sheet) => _GroupSearch(messages: all, author: (m) => m.outgoing ? 'You' : _author(m.authorFingerprint)),
+    );
+    if (id != null) await _jump(id);
+  }
+
+  /// Saves the group's messages as plain text, after saying the file is not protected.
+  Future<void> _export() async {
+    final name = _group?.name ?? widget.initialName;
+    final ok = await showAdaptiveDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog.adaptive(
+        title: const Text('Export this group?'),
+        content: const Text(
+          'This saves the messages as a plain text file. The file is not encrypted: anyone who opens it can read it.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(d, true), child: const Text('Export')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      final all = await _s.call((api) => api.groupMessages(widget.groupId, 1000000));
+      if (!mounted) return;
+      final text = groupTranscript(
+        name,
+        all.reversed,
+        (m) => _author(m.authorFingerprint),
+        (secs) => fullStamp(context, secs),
+      );
+      await _s.call((api) => api.shareFile('VYRO LINK group $name.txt', Uint8List.fromList(utf8.encode(text))));
+    } on VlFailure catch (e) {
+      if (mounted) showMessage(context, e.message);
+    }
+  }
+
+  Future<void> _toggleMute() async {
+    final muted = _s.mutedChats.value.contains(idKey(widget.groupId));
+    await _s.toggleMuted(idKey(widget.groupId));
+    if (mounted) showMessage(context, muted ? 'Notifications on for this group' : 'Muted. Messages still arrive.');
+  }
 
   Future<bool> _send(String text) async {
     try {
@@ -146,7 +229,7 @@ class _GroupScreenState extends State<GroupScreen> {
     context: context,
     useSafeArea: true,
     isScrollControlled: true,
-    builder: (sheet) => _GroupInfo(group: _group!, me: _me!),
+    builder: (sheet) => _GroupInfo(group: _group!, me: _me!, contacts: _contacts),
   );
 
   /// ADR-035: a poll goes to every member as its own encrypted copy.
@@ -226,7 +309,26 @@ class _GroupScreenState extends State<GroupScreen> {
           if (group != null && !group.left)
             IconButton(tooltip: 'New poll', onPressed: _poll, icon: const Icon(Icons.poll_outlined)),
           if (group != null)
-            IconButton(tooltip: 'Group details', onPressed: _info, icon: const Icon(Icons.info_outline_rounded)),
+            PopupMenuButton<String>(
+              tooltip: 'More',
+              onSelected: (v) => switch (v) {
+                'search' => _search(),
+                'mute' => _toggleMute(),
+                'export' => _export(),
+                _ => _info(),
+              },
+              itemBuilder: (_) => [
+                const PopupMenuItem(value: 'search', child: Text('Search in group')),
+                PopupMenuItem(
+                  value: 'mute',
+                  child: Text(
+                    _s.mutedChats.value.contains(idKey(widget.groupId)) ? 'Unmute notifications' : 'Mute notifications',
+                  ),
+                ),
+                const PopupMenuItem(value: 'export', child: Text('Export chat')),
+                const PopupMenuItem(value: 'info', child: Text('Group details')),
+              ],
+            ),
         ],
       ),
       body: Column(
@@ -248,6 +350,9 @@ class _GroupScreenState extends State<GroupScreen> {
                     controller: _scroll,
                     reactionSet: const [],
                     onLongPress: _actions,
+                    keyFor: (k) => _keys.putIfAbsent(k, GlobalKey.new),
+                    highlight: _highlight,
+                    onJump: _jump,
                     // Swipe to reply, unless I left the group.
                     onReply: (_group?.left ?? true)
                         ? null
@@ -313,10 +418,64 @@ class _GroupScreenState extends State<GroupScreen> {
   }
 }
 
+/// Searches every message in the group; picking one returns its id.
+class _GroupSearch extends StatefulWidget {
+  const _GroupSearch({required this.messages, required this.author});
+  final Future<List<GroupMessage>> messages;
+  final String Function(GroupMessage m) author;
+
+  @override
+  State<_GroupSearch> createState() => _GroupSearchState();
+}
+
+class _GroupSearchState extends State<_GroupSearch> {
+  String _q = '';
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: MediaQuery.sizeOf(context).height * 0.85,
+    child: Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(Space.l),
+          child: TextField(
+            autofocus: true,
+            decoration: const InputDecoration(prefixIcon: Icon(Icons.search_rounded), hintText: 'Search in group'),
+            onChanged: (v) => setState(() => _q = v.trim().toLowerCase()),
+          ),
+        ),
+        Expanded(
+          child: FutureBuilder<List<GroupMessage>>(
+            future: widget.messages,
+            builder: (context, snap) {
+              if (snap.hasError) return const Center(child: Text('Could not load messages.'));
+              final all = snap.data;
+              if (all == null) return const Center(child: CircularProgressIndicator());
+              if (_q.isEmpty) return const SizedBox.shrink();
+              final hits = all.where((m) => (m.poll?.question ?? m.body).toLowerCase().contains(_q)).take(200).toList();
+              if (hits.isEmpty) return const Center(child: Text('No messages found'));
+              return ListView.builder(
+                itemCount: hits.length,
+                itemBuilder: (context, i) => ListTile(
+                  title: Text(widget.author(hits[i])),
+                  subtitle: Text(hits[i].poll?.question ?? hits[i].body, maxLines: 2, overflow: TextOverflow.ellipsis),
+                  trailing: Text(shortStamp(context, hits[i].createdAtSecs), style: Theme.of(context).textTheme.bodySmall),
+                  onTap: () => Navigator.pop(context, hits[i].groupMsgId),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
 class _GroupInfo extends StatelessWidget {
-  const _GroupInfo({required this.group, required this.me});
+  const _GroupInfo({required this.group, required this.me, required this.contacts});
   final Group group;
   final Uint8List me;
+  final List<Contact> contacts;
 
   @override
   Widget build(BuildContext context) {
@@ -334,12 +493,27 @@ class _GroupInfo extends StatelessWidget {
         Text(group.name, style: t.headlineSmall, textAlign: TextAlign.center),
         SectionHeader('${group.members.length} members'),
         for (final m in group.members)
-          ListTile(
-            leading: Avatar(name: m.name, seed: m.fingerprint, size: 40),
-            title: Text(idKey(m.fingerprint) == idKey(me) ? 'You' : m.name),
-            trailing: idKey(m.fingerprint) == idKey(group.creatorFingerprint)
-                ? Text('Creator', style: t.bodySmall)
-                : null,
+          Builder(
+            builder: (context) {
+              // A member I have also paired with: tap to message them alone.
+              final contact = idKey(m.fingerprint) == idKey(me)
+                  ? null
+                  : contacts.where((x) => !x.blocked && idKey(x.fingerprint) == idKey(m.fingerprint)).firstOrNull;
+              return ListTile(
+                leading: Avatar(name: m.name, seed: m.fingerprint, size: 40),
+                title: Text(idKey(m.fingerprint) == idKey(me) ? 'You' : m.name),
+                subtitle: idKey(m.fingerprint) == idKey(group.creatorFingerprint) ? const Text('Creator') : null,
+                trailing: contact == null
+                    ? null
+                    : Icon(Icons.chat_bubble_outline_rounded, color: c.text2, semanticLabel: 'Message ${m.name}'),
+                onTap: contact == null
+                    ? null
+                    : () {
+                        Navigator.pop(context);
+                        Routes.conversation(context, contact);
+                      },
+              );
+            },
           ),
         if (!group.left) ...[
           if (creator)

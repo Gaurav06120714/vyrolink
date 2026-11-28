@@ -54,7 +54,7 @@ class ChatsScreen extends StatefulWidget {
 /// (Doc 16 §11); on phones a chat opens as its own page.
 class _ChatsScreenState extends State<ChatsScreen> {
   ChatEntry? _selected;
-  bool _unreadOnly = false;
+  _Filter _filter = _Filter.all;
   bool _showArchived = false;
 
   /// Long-press or right-click a chat: pin it to the top, or unpin it.
@@ -118,16 +118,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
     child: Wrap(
       spacing: Space.s,
       children: [
-        ChoiceChip(
-          label: const Text('All'),
-          selected: !_unreadOnly,
-          onSelected: (_) => setState(() => _unreadOnly = false),
-        ),
-        ChoiceChip(
-          label: const Text('Unread'),
-          selected: _unreadOnly,
-          onSelected: (_) => setState(() => _unreadOnly = true),
-        ),
+        for (final (f, label) in const [(_Filter.all, 'All'), (_Filter.unread, 'Unread'), (_Filter.groups, 'Groups')])
+          ChoiceChip(label: Text(label), selected: _filter == f, onSelected: (_) => setState(() => _filter = f)),
       ],
     ),
   );
@@ -233,7 +225,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                   final shown = [
                     ...base.where((e) => pinned.contains(_keyOf(e))),
                     ...base.where((e) => !pinned.contains(_keyOf(e))),
-                  ].where((e) => !_unreadOnly || (e.direct?.unread ?? 0) > 0).toList();
+                  ].where(_filter.keeps).toList();
                   return SliverMainAxisGroup(
                     slivers: [
                       SliverToBoxAdapter(
@@ -250,7 +242,13 @@ class _ChatsScreenState extends State<ChatsScreen> {
                         SliverToBoxAdapter(
                           child: Padding(
                             padding: const EdgeInsets.all(Space.xl),
-                            child: Center(child: Text(_unreadOnly ? 'No unread chats' : 'All chats are archived')),
+                            child: Center(
+                              child: Text(switch (_filter) {
+                                _Filter.unread => 'No unread chats',
+                                _Filter.groups => 'No groups yet',
+                                _Filter.all => 'All chats are archived',
+                              }),
+                            ),
                           ),
                         ),
                       SliverList.builder(
@@ -292,6 +290,18 @@ class _ChatsScreenState extends State<ChatsScreen> {
 }
 
 enum _ChatAction { pin, read, mute, archive }
+
+enum _Filter {
+  all,
+  unread,
+  groups;
+
+  bool keeps(ChatEntry e) => switch (this) {
+    all => true,
+    unread => (e.direct?.unread ?? 0) > 0,
+    groups => e.group != null,
+  };
+}
 
 String _keyOf(ChatEntry e) => idKey(e.direct?.contact.contactId ?? e.group!.groupId);
 

@@ -396,3 +396,18 @@ String chatTranscript(String name, Iterable<Message> oldestFirst, String Functio
   }
   return out.toString();
 }
+
+/// A group chat as plain text, oldest first, like [chatTranscript].
+String groupTranscript(
+  String name,
+  Iterable<GroupMessage> oldestFirst,
+  String Function(GroupMessage m) author,
+  String Function(int secs) stamp,
+) {
+  final out = StringBuffer('VYRO LINK group $name\n\n');
+  for (final m in oldestFirst) {
+    final what = m.poll != null ? '[Poll: ${m.poll!.question}]' : m.body;
+    out.writeln('[${stamp(m.createdAtSecs)}] ${m.outgoing ? 'You' : author(m)}: $what');
+  }
+  return out.toString();
+}

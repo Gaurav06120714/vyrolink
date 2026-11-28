@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/semantics.dart';
@@ -11,6 +13,29 @@ import '../../design/widgets/states.dart';
 import '../../util/format.dart';
 import 'attachment_view.dart';
 import 'share_view.dart';
+
+/// Scrolls a [MessageList] to a bubble that is in its items. The list is
+/// lazy and reversed, so this walks up from the newest message until the
+/// bubble is built ([bubble] then has a context), and centres it.
+Future<void> scrollToBubble(ScrollController scroll, GlobalKey? Function() bubble) async {
+  await WidgetsBinding.instance.endOfFrame;
+  if (!scroll.hasClients) return;
+  scroll.jumpTo(0);
+  for (var i = 0; i < 400; i++) {
+    final ctx = bubble()?.currentContext;
+    if (ctx != null) {
+      if (ctx.mounted) {
+        await Scrollable.ensureVisible(ctx, alignment: 0.5, duration: Motion.nav, curve: Curves.easeOutCubic);
+      }
+      return;
+    }
+    if (!scroll.hasClients) return;
+    final p = scroll.position;
+    if (p.pixels >= p.maxScrollExtent) return;
+    scroll.jumpTo(math.min(p.pixels + p.viewportDimension * 0.8, p.maxScrollExtent));
+    await WidgetsBinding.instance.endOfFrame;
+  }
+}
 
 /// What a bubble shows, for one-to-one and group messages alike.
 class BubbleData {
