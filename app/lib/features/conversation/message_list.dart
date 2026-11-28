@@ -6,6 +6,8 @@ import 'package:vl_host/vl_host.dart';
 import '../../app/services.dart';
 import '../../design/tokens.dart';
 import '../../design/widgets/delivery.dart';
+import '../../design/widgets/formatted_text.dart';
+import '../../design/widgets/states.dart';
 import '../../util/format.dart';
 import 'attachment_view.dart';
 import 'share_view.dart';
@@ -351,7 +353,8 @@ class Bubble extends StatelessWidget {
     // Cards with buttons (poll answers, Open in Maps, intro accept, attachment
     // save) must stay reachable by screen readers; plain bubbles read as one.
     final interactive =
-        !data.deleted && (att != null || data.location != null || data.poll != null || data.intro != null);
+        !data.deleted &&
+        (att != null || data.location != null || data.poll != null || data.intro != null || hasLink(data.body));
 
     return Semantics(
       container: true,
@@ -428,13 +431,17 @@ class Bubble extends StatelessWidget {
                               PollCard(pollId: data.id, poll: data.poll!, onBubble: out)
                             else if (data.intro != null && !data.deleted)
                               IntroCard(body: body, intro: data.intro!, onBubble: out)
-                            else if (body.isNotEmpty || att == null)
+                            else if (data.deleted)
                               Text(
                                 body,
-                                style: t.bodyLarge!.copyWith(
-                                  color: fg,
-                                  fontStyle: data.deleted ? FontStyle.italic : null,
-                                ),
+                                style: t.bodyLarge!.copyWith(color: fg, fontStyle: FontStyle.italic),
+                              )
+                            else if (body.isNotEmpty || att == null)
+                              FormattedText(
+                                body,
+                                style: t.bodyLarge!.copyWith(color: fg),
+                                // In selection mode a tap picks the message instead.
+                                onLink: onTap == null ? (url) => showLinkSheet(context, url) : null,
                               ),
                             const SizedBox(height: 2),
                             Row(
@@ -721,3 +728,63 @@ class _Reactions extends StatelessWidget {
     );
   }
 }
+
+/// A tapped link: show the full address first, since link text in a message
+/// can be made to look like any site. Opens only if the person chooses to.
+Future<void> showLinkSheet(BuildContext context, String url) => showModalBottomSheet<void>(
+  context: context,
+  useSafeArea: true,
+  isScrollControlled: true,
+  builder: (sheet) {
+    final t = Theme.of(sheet).textTheme;
+    final c = VlColors.of(sheet);
+    final host = Uri.tryParse(url)?.host ?? '';
+    void done(String? note) {
+      Navigator.pop(sheet);
+      if (note != null) showMessage(context, note);
+    }
+
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.l),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('Open this link?', style: t.headlineSmall),
+            const SizedBox(height: Space.m),
+            if (host.isNotEmpty) Text(host, style: t.titleMedium),
+            SelectableText(url, style: t.bodyMedium!.copyWith(color: c.text2)),
+            const SizedBox(height: Space.m),
+            Text(
+              'It opens in your browser, outside VYRO LINK. The website will see your internet address. '
+              'Check that it is the site you expect.',
+              style: t.bodySmall,
+            ),
+            const SizedBox(height: Space.l),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton(
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: url));
+                    done('Link copied');
+                  },
+                  child: const Text('Copy link'),
+                ),
+                const SizedBox(width: Space.s),
+                FilledButton(
+                  onPressed: () {
+                    context.services.call((api) => api.openLink(url)).ignore();
+                    done(null);
+                  },
+                  child: const Text('Open'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  },
+);

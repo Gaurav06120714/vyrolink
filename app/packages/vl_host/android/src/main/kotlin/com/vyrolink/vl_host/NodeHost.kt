@@ -341,6 +341,17 @@ internal class NodeHost private constructor(
 
   override fun openMap(latE7: Long, lonE7: Long, label: String) = Location.openMap(context, latE7, lonE7, label)
 
+  override fun openLink(url: String) {
+    val uri = android.net.Uri.parse(url)
+    if (uri.scheme != "http" && uri.scheme != "https") return
+    runCatching {
+      context.startActivity(
+        android.content.Intent(android.content.Intent.ACTION_VIEW, uri)
+          .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+      )
+    }
+  }
+
   override fun sendPoll(contactId: ByteArray, question: String, options: List<String>, multi: Boolean): ByteArray =
     run { it.sendPoll(contactId, question, options, multi, now()) }
 

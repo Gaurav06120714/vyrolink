@@ -2684,6 +2684,26 @@ class VlHostApi {
     ;
   }
 
+  /// Opens a web link from a message in the browser, after the person saw
+  /// the full address and chose Open. Only http and https; anything else is ignored.
+  Future<void> openLink(String url) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.vl_host.VlHostApi.openLink$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[url]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
+
   /// Polls (ADR-035): start one in a chat or a group; returns its id.
   Future<Uint8List> sendPoll(Uint8List contactId, String question, List<String> options, bool multi) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.vl_host.VlHostApi.sendPoll$pigeonVar_messageChannelSuffix';

@@ -1611,6 +1611,11 @@ interface VlHostApi {
   fun sendLocation(contactId: ByteArray, fix: LocationInfo): ByteArray
   /** Opens the system Maps app at a position (it may need the internet). */
   fun openMap(latE7: Long, lonE7: Long, label: String)
+  /**
+   * Opens a web link from a message in the browser, after the person saw
+   * the full address and chose Open. Only http and https; anything else is ignored.
+   */
+  fun openLink(url: String)
   /** Polls (ADR-035): start one in a chat or a group; returns its id. */
   fun sendPoll(contactId: ByteArray, question: String, options: List<String>, multi: Boolean): ByteArray
   fun sendGroupPoll(groupId: ByteArray, question: String, options: List<String>, multi: Boolean): ByteArray
@@ -2712,6 +2717,24 @@ interface VlHostApi {
             val labelArg = args[2] as String
             val wrapped: List<Any?> = try {
               api.openMap(latE7Arg, lonE7Arg, labelArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              HostApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.vl_host.VlHostApi.openLink$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val urlArg = args[0] as String
+            val wrapped: List<Any?> = try {
+              api.openLink(urlArg)
               listOf(null)
             } catch (exception: Throwable) {
               HostApiPigeonUtils.wrapError(exception)

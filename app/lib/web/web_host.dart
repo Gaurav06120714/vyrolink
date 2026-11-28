@@ -534,6 +534,14 @@ class WebHost extends VlHostApi {
   }
 
   @override
+  Future<void> openLink(String url) async {
+    final scheme = Uri.tryParse(url)?.scheme;
+    if (scheme != 'http' && scheme != 'https') return;
+    // No opener and no referrer: the site learns nothing about this page.
+    web.window.open(url, '_blank', 'noopener,noreferrer');
+  }
+
+  @override
   Future<Uint8List> sendPoll(Uint8List contactId, String question, List<String> options, bool multi) async =>
       _b(_call('sendPoll', [contactId, question, options, multi]));
   @override

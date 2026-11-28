@@ -1,3 +1,5 @@
+import 'dart:js_interop';
+
 import 'package:vl_host/vl_host.dart';
 import 'package:web/web.dart' as web;
 
@@ -14,8 +16,13 @@ void attachHostEvents(VlHostApi host, VlEventsApi events) {
 bool pageHidden() => web.document.hidden;
 
 /// A browser notification, if the person allowed them. A newer one replaces
-/// the last.
-void systemNotify(String title, String body) {
+/// the last. Clicking it brings the tab forward and runs [onClick].
+void systemNotify(String title, String body, {void Function()? onClick}) {
   if (web.Notification.permission != 'granted') return;
-  web.Notification(title, web.NotificationOptions(body: body, tag: 'vyrolink-message'));
+  final n = web.Notification(title, web.NotificationOptions(body: body, tag: 'vyrolink-message'));
+  n.onclick = (web.Event _) {
+    web.window.focus();
+    n.close();
+    onClick?.call();
+  }.toJS;
 }

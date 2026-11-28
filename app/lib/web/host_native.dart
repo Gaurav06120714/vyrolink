@@ -9,4 +9,4 @@ void attachHostEvents(VlHostApi host, VlEventsApi events) {}
 /// background, so these are only for the web chat.
 bool pageHidden() => false;
 
-void systemNotify(String title, String body) {}
+void systemNotify(String title, String body, {void Function()? onClick}) {}

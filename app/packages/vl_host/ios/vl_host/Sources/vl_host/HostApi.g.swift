@@ -1531,6 +1531,9 @@ protocol VlHostApi {
   func sendLocation(contactId: FlutterStandardTypedData, fix: LocationInfo) throws -> FlutterStandardTypedData
   /// Opens the system Maps app at a position (it may need the internet).
   func openMap(latE7: Int64, lonE7: Int64, label: String) throws
+  /// Opens a web link from a message in the browser, after the person saw
+  /// the full address and chose Open. Only http and https; anything else is ignored.
+  func openLink(url: String) throws
   /// Polls (ADR-035): start one in a chat or a group; returns its id.
   func sendPoll(contactId: FlutterStandardTypedData, question: String, options: [String], multi: Bool) throws -> FlutterStandardTypedData
   func sendGroupPoll(groupId: FlutterStandardTypedData, question: String, options: [String], multi: Bool) throws -> FlutterStandardTypedData
@@ -2622,6 +2625,23 @@ class VlHostApiSetup {
       }
     } else {
       openMapChannel.setMessageHandler(nil)
+    }
+    /// Opens a web link from a message in the browser, after the person saw
+    /// the full address and chose Open. Only http and https; anything else is ignored.
+    let openLinkChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.vl_host.VlHostApi.openLink\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      openLinkChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let urlArg = args[0] as! String
+        do {
+          try api.openLink(url: urlArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      openLinkChannel.setMessageHandler(nil)
     }
     /// Polls (ADR-035): start one in a chat or a group; returns its id.
     let sendPollChannel = taskQueue == nil

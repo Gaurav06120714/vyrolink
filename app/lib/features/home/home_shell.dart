@@ -24,6 +24,9 @@ class HomeShell extends StatefulWidget {
   static void showTab(BuildContext context, int index) =>
       context.findAncestorStateOfType<_HomeShellState>()?._select(index);
 
+  static void showShortcuts(BuildContext context) =>
+      context.findAncestorStateOfType<_HomeShellState>()?._showShortcuts();
+
   @override
   State<HomeShell> createState() => _HomeShellState();
 }
@@ -72,12 +75,14 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         if (a.chatKey != _s.openChat.value && !_s.mutedChats.value.contains(a.chatKey)) a,
     ];
     if (shown.isEmpty || !mounted) return;
+    final one = shown.length == 1 ? shown.first : null;
     if (pageHidden()) {
       // Web chat in a background tab: a browser notification, private by default.
-      final one = shown.length == 1 && _s.notifyPreview.value;
+      final preview = one != null && _s.notifyPreview.value;
       systemNotify(
-        one ? shown.first.name : 'VYRO LINK',
-        one ? shown.first.preview : (shown.length == 1 ? 'You have a new message.' : 'You have new messages.'),
+        preview ? one.name : 'VYRO LINK',
+        preview ? one.preview : (one != null ? 'You have a new message.' : 'You have new messages.'),
+        onClick: () => _openArrival(one),
       );
       return;
     }
@@ -85,7 +90,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final state = WidgetsBinding.instance.lifecycleState;
     if (state != null && state != AppLifecycleState.resumed) return;
     HapticFeedback.lightImpact();
-    final one = shown.length == 1 ? shown.first : null;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
@@ -96,16 +100,17 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
-          action: SnackBarAction(
-            label: 'Open',
-            onPressed: () {
-              if (one == null) return _select(0);
-              final e = one.entry;
-              e.direct != null ? Routes.conversation(context, e.direct!.contact) : Routes.group(context, e.group!);
-            },
-          ),
+          action: SnackBarAction(label: 'Open', onPressed: () => _openArrival(one)),
         ),
       );
+  }
+
+  /// One new message: open its chat. Several: show the chat list.
+  void _openArrival(Arrival? one) {
+    if (!mounted) return;
+    if (one == null) return _select(0);
+    final e = one.entry;
+    e.direct != null ? Routes.conversation(context, e.direct!.contact) : Routes.group(context, e.group!);
   }
 
   /// The relay pushes status on every link and radio change (networkChanged);
@@ -129,8 +134,64 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   void _select(int i) => setState(() => _index = i);
 
+  /// Keyboard shortcuts for the web chat and desktop, as (keys, label, action).
+  /// Ctrl on Windows and Linux, ⌘ on a Mac; both work everywhere. These keys
+  /// are ones browsers let a page use (unlike ⌘N or ⌘T).
+  List<(LogicalKeyboardKey, String, VoidCallback)> get _shortcuts => [
+    (LogicalKeyboardKey.keyK, 'Search messages', () => Routes.search(context)),
+    (LogicalKeyboardKey.keyJ, 'New message', () => showNewChatSheet(context)),
+    (LogicalKeyboardKey.period, 'Settings', () => _select(2)),
+    (LogicalKeyboardKey.slash, 'Show keyboard shortcuts', _showShortcuts),
+  ];
+
+  void _showShortcuts() {
+    final mac = defaultTargetPlatform == TargetPlatform.macOS || defaultTargetPlatform == TargetPlatform.iOS;
+    showAdaptiveDialog<void>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('Keyboard shortcuts'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final (key, label, _) in _shortcuts)
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                title: Text(label),
+                trailing: Text('${mac ? '⌘' : 'Ctrl'} ${key.keyLabel}'),
+              ),
+            const ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              title: Text('Send · new line'),
+              trailing: Text('Enter · Shift Enter'),
+            ),
+            const ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              title: Text('Cancel a reply or edit'),
+              trailing: Text('Esc'),
+            ),
+          ],
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(d), child: const Text('Close'))],
+      ),
+    );
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => CallbackShortcuts(
+    bindings: {
+      for (final (key, _, action) in _shortcuts) ...{
+        SingleActivator(key, control: true): action,
+        SingleActivator(key, meta: true): action,
+      },
+    },
+    // Lets the shortcuts work before anything has been clicked.
+    child: Focus(autofocus: true, child: _layout(context)),
+  );
+
+  Widget _layout(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= 840;
     final body = IndexedStack(index: _index, children: const [ChatsScreen(), ContactsScreen(), SettingsScreen()]);
     if (wide) {

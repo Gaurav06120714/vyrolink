@@ -12,6 +12,7 @@ import '../../design/tokens.dart';
 import '../../design/widgets/avatar.dart';
 import '../../design/widgets/brand_mark.dart';
 import '../../design/widgets/states.dart';
+import '../home/home_shell.dart';
 import 'notifications_screen.dart';
 import 'quick_replies_screen.dart';
 
@@ -257,6 +258,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       onTap: () => _chooseTextSize(scale),
                     ),
                   ),
+                  // Only where there is usually a keyboard.
+                  if (kIsWeb || defaultTargetPlatform == TargetPlatform.macOS)
+                    ListTile(
+                      leading: const Icon(Icons.keyboard_outlined),
+                      title: const Text('Keyboard shortcuts'),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => HomeShell.showShortcuts(context),
+                    ),
                 ],
               ),
               const SectionHeader('Messaging'),

@@ -473,6 +473,10 @@ abstract class VlHostApi {
   /// Opens the system Maps app at a position (it may need the internet).
   void openMap(int latE7, int lonE7, String label);
 
+  /// Opens a web link from a message in the browser, after the person saw
+  /// the full address and chose Open. Only http and https; anything else is ignored.
+  void openLink(String url);
+
   /// Polls (ADR-035): start one in a chat or a group; returns its id.
   @TaskQueue(type: TaskQueueType.serialBackgroundThread)
   Uint8List sendPoll(Uint8List contactId, String question, List<String> options, bool multi);

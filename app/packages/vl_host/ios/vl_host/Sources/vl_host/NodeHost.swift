@@ -460,6 +460,11 @@ final class NodeHost: VlHostApi {
     }
   }
 
+  func openLink(url: String) throws {
+    guard let u = URL(string: url), u.scheme == "http" || u.scheme == "https" else { return }
+    DispatchQueue.main.async { UIApplication.shared.open(u) }
+  }
+
   func sendPoll(contactId: FlutterStandardTypedData, question: String, options: [String], multi: Bool) throws
     -> FlutterStandardTypedData
   {
